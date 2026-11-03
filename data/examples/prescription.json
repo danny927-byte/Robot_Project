@@ -1,0 +1,6 @@
+{
+  "prescription_id": "MOCK-RX-001",
+  "package_id": "MOCK-PK-001",
+  "medications": [{"code": "MOCK-A", "quantity": 1}],
+  "simulation_only": true
+}

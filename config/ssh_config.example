@@ -1,0 +1,13 @@
+# 예시 파일: YOUR_SERVER_HOST / YOUR_SERVER_USER / 포트를 실제 값으로 변경.
+# config/ssh_config.local로 복사하면 Git에서 제외된다.
+# 개인키 자체는 프로젝트 폴더에 넣지 않는다.
+Host robot-server
+    HostName YOUR_SERVER_HOST
+    User YOUR_SERVER_USER
+    Port 22
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+    ForwardAgent no
+    # 키 인증을 구성한 뒤 실제 키 경로를 사용한다.
+    # IdentityFile ~/.ssh/id_ed25519_robot
+    # IdentitiesOnly yes

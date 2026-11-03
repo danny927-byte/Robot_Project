@@ -1,0 +1,14 @@
+{
+  "folders": [{"path": "."}],
+  "settings": {
+    "files.exclude": {
+      "**/__pycache__": true,
+      "ros2_ws/build": true,
+      "ros2_ws/install": true,
+      "ros2_ws/log": true
+    }
+  },
+  "extensions": {
+    "recommendations": ["ms-vscode-remote.remote-ssh", "ms-python.python"]
+  }
+}

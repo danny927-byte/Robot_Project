@@ -1,0 +1,40 @@
+# ROS 2 / colcon generated files
+**/build/
+**/install/
+**/log/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local connection configuration and credentials
+.env
+.env.*
+!.env.example
+config/*.local
+*.pem
+*.key
+
+# Runtime data: keep examples and maps versioned
+data/runtime/
+data/reference/
+data/recordings/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.bag
+*.mcap
+
+# Downloaded model weights: record URL/version instead
+weights/
+
+# OS/editor local files
+.DS_Store
+*.swp
+*.swo
+.vscode/*.local.json
