@@ -46,10 +46,10 @@ echo "world=$WORLD duration=${DURATION}s out=$OUT"
 ros2 launch hospital_sim camera_test.launch.py world:="$WORLD" headless_rendering:="$HEADLESS_RENDERING" > "$OUT/launch.log" 2>&1 &
 LAUNCH_PID=$!
 cleanup() {
-  kill -INT "$LAUNCH_PID" 2>/dev/null
-  sleep 3
-  pkill -f "gz sim -s -r" 2>/dev/null
-  pkill -f parameter_bridge 2>/dev/null
+  # ros2 launch forwards SIGINT to the Gazebo and bridge processes it started.
+  # Never kill by name: another camera experiment may be running on this server.
+  kill -INT "$LAUNCH_PID" 2>/dev/null || true
+  wait "$LAUNCH_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -63,9 +63,11 @@ fi
 echo "gz pids: $(pgrep -af 'gz sim' | tr '\n' ';')" >> "$OUT/env.txt"
 
 # 1) 토픽 Hz: 세 토픽을 동시에 측정
+MEASURE_PIDS=()
 for t in /camera/image /camera/depth_image /camera/camera_info; do
   name="$(echo "$t" | tr '/' '_' )"
   timeout -s INT "$DURATION" ros2 topic hz "$t" > "$OUT/hz${name}.txt" 2>&1 &
+  MEASURE_PIDS+=("$!")
 done
 
 # 2) RTF: gz 월드 통계 (DURATION 동안 1초 간격 샘플)
@@ -73,18 +75,38 @@ done
     timeout 5 gz topic -e -n 1 -t /world/camera_test/stats 2>/dev/null \
       | grep -m1 -A0 'real_time_factor' ; sleep 1
   done ) > "$OUT/rtf.txt" 2>&1 &
+RTF_PID=$!
 
 # 3) CPU: gz 관련 전체 프로세스 (top, 1초 간격)
 top -b -d 1 -n "$DURATION" -w 200 > "$OUT/top.txt" 2>&1 &
+TOP_PID=$!
 
-wait_jobs() { while [ "$(jobs -rp | grep -vc "^$LAUNCH_PID$")" -gt 0 ]; do sleep 1; done; }
-wait_jobs
+for pid in "${MEASURE_PIDS[@]}"; do wait "$pid" || true; done
+wait "$RTF_PID" || true
+wait "$TOP_PID" || true
 
 # 4) depth encoding·단위·상자 깊이
 EXPECTED=1.75
-timeout 20 ros2 run hospital_sim check_depth.py --ros-args -p expected:=$EXPECTED \
-  > "$OUT/depth.txt" 2>&1
-echo "check_depth exit=$?" >> "$OUT/depth.txt"
+measurement_failed=0
+if timeout 20 ros2 run hospital_sim check_depth.py --ros-args -p expected:="$EXPECTED" \
+  > "$OUT/depth.txt" 2>&1; then
+  echo "check_depth exit=0" >> "$OUT/depth.txt"
+else
+  depth_exit=$?
+  echo "check_depth exit=$depth_exit" >> "$OUT/depth.txt"
+  measurement_failed=1
+fi
+for t in /camera/image /camera/depth_image /camera/camera_info; do
+  name="$(echo "$t" | tr '/' '_')"
+  if ! grep -q 'average rate' "$OUT/hz${name}.txt"; then
+    echo "no rate samples for $t" >&2
+    measurement_failed=1
+  fi
+done
+if ! grep -q 'real_time_factor' "$OUT/rtf.txt"; then
+  echo "no real-time factor samples" >&2
+  measurement_failed=1
+fi
 
 # 요약
 {
@@ -98,3 +120,4 @@ echo "check_depth exit=$?" >> "$OUT/depth.txt"
   awk '$0 ~ /^ *[0-9]+ / && ($12 ~ /^(gz|ruby)/) {c[$1" "$12]+=$9; n[$1" "$12]++} END{for(k in c) printf "%s mean=%.1f%% samples=%d\n", k, c[k]/n[k], n[k]}' "$OUT/top.txt"
   echo "== depth"; cat "$OUT/depth.txt"
 } | tee "$OUT/summary.txt"
+exit "$measurement_failed"
