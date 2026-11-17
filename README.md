@@ -4,10 +4,11 @@
 
 ## 현재 상태
 
-- 완료: 프로젝트 기본 구조, Git 제외 규칙, VS Code 작업공간, 원격 개발 안내, 환경 점검 스크립트.
-- 미정: Linux 서버 주소·계정·SSH 포트, 배포판·하드웨어 사양, GitHub 저장소 주소.
-- 미실행: 서버 SSH 연결, ROS 2/Gazebo/Nav2 설치·기동, 카메라 렌더링 검증.
-- 미구현: 병원 월드, 사람 탐지·특징 저장, 약국 왕복·대상 접근 기능.
+- 완료: 프로젝트 기본 구조, Git 제외 규칙, VS Code 작업공간, 원격 개발 안내, 환경 점검 스크립트, GitHub 원격(origin) 연결.
+- 구현(합성 단위 테스트만 통과): ROS 독립 의복 특징 추출·저장·비교 `ros2_ws/src/patient_perception/core` — [구현 기록](docs/08-implementation-log.md).
+- 미정: Linux 서버 주소·계정·SSH 포트, 배포판·하드웨어 사양.
+- 미실행: 서버 SSH 연결, ROS 2/Gazebo/Nav2 설치·기동, 카메라 렌더링 검증, `colcon build`.
+- 미구현: 병원 월드, 사람 탐지(YOLO) 연동, ROS 노드, 약국 왕복·대상 접근 기능.
 
 ## 개발 환경의 역할
 
@@ -45,5 +46,9 @@ Robot_Project/
 ## 주요 문서
 
 - [아키텍처](docs/architecture.md)
+- [ROS 2 실전 강의 적용 지도](docs/05-ros2-lecture-notes.md)
+- [개정 프로젝트 계획서](docs/06-project-proposal.md)
+- [구현 인계서](docs/07-claude-code-handoff.md)
+- [구현 기록](docs/08-implementation-log.md)
 - [자산 출처 관리](assets/README.md)
 - [초기 구성 작업 기록](docs/superpowers/plans/2026-11-03-remote-setup.md)
