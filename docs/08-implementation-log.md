@@ -13,6 +13,17 @@
 | `check_linux_server.sh` | 미실행. 서버 주소·OS·GPU 미확인 |
 | ROS 2 / Gazebo / Nav2 | 없음. 단계 C 이후 미실행 |
 
+**서버 확인 결과 (2026-11-17 추가, 사용자 확인)**
+
+| 항목 | 확인 결과 |
+| --- | --- |
+| OS | Ubuntu 24.04 |
+| ROS 2 | Jazzy. 터미널마다 `source /opt/ros/jazzy/setup.bash` 필요 |
+| Gazebo | Gazebo Sim 8.15 (Harmonic) |
+| GPU | GeForce G210, nouveau 드라이버. 하드웨어 가속 불가 |
+| 렌더링 | `LIBGL_ALWAYS_SOFTWARE=1`일 때만 Gazebo 화면과 카메라 센서 동작 |
+| 미실행 | `check_linux_server.sh` 출력 미기록, `patient_perception` `colcon build`/`colcon test` 미실행, Nav2·TurtleBot3 패키지 설치 여부 미확인 |
+
 ## 단계 B: ROS 독립 OpenCV 처리 — 2026-11-05
 
 **변경 파일**
