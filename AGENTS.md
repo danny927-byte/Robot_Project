@@ -1,13 +1,25 @@
 # Robot_Project 작업 지침
 
-이 저장소는 대학병원 실내에서 환자의 의복 특징으로 배송 대상을 다시 찾는 약 배송 로봇의 Gazebo 시뮬레이션 프로젝트다. 현재는 원격 개발 환경과 설계 문서만 준비되어 있다. 실행 가능한 ROS 2 패키지, Gazebo 월드, Nav2 설정은 아직 없다.
+이 저장소는 대학병원 실내에서 환자의 의복 특징으로 배송 대상을 다시 찾는 약 배송 로봇의 Gazebo 시뮬레이션 프로젝트다. 현재는 원격 개발 환경, 설계 문서, ROS에 의존하지 않는 `patient_perception` core(의복 특징 추출·매칭)와 단위 테스트가 있다. 이 패키지는 서버에서 아직 `colcon build`하지 않았다. 실행 가능한 ROS 노드, Gazebo 월드, Nav2 설정은 아직 없다.
 
 ## 작업 전 확인
 
 - 프로젝트 현황과 시작 순서는 `README.md`를 읽는다.
 - 기능 범위와 설계 결정은 `docs/architecture.md`, 구현 순서는 `docs/04-roadmap.md`를 따른다.
 - Mac 연결과 Linux 서버 설정은 `docs/01-mac-remote.md`, `docs/03-linux-server.md`를 참고한다.
+- 구현 순서·완료 기준은 `docs/07-claude-code-handoff.md`, 단계별 결과와 미확인 항목은 `docs/08-implementation-log.md`를 읽는다.
 - 문서의 과거 상태 설명보다 실제 파일, Git 상태, 환경 점검 결과를 우선한다.
+
+## 서버 환경
+
+- Ubuntu 24.04, ROS 2 Jazzy, Gazebo Sim 8.15(Harmonic)를 확인했다.
+- 터미널마다 `source /opt/ros/jazzy/setup.bash`를 먼저 실행한다.
+- GPU가 GeForce G210(nouveau 드라이버)이라 하드웨어 가속을 쓸 수 없다. Gazebo 화면과 카메라 센서는 `LIBGL_ALWAYS_SOFTWARE=1`을 설정해야 동작한다. 소프트웨어 렌더링이므로 카메라 해상도·주기와 real-time factor를 작은 장면에서 먼저 측정한다.
+
+## Git 작업
+
+- 기능별 브랜치(예: `feat/...`, `docs/...`)에서 작업하고 PR로 병합한다.
+- `main`에 직접 push하지 않는다.
 
 ## 구현 원칙
 
