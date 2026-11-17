@@ -1,0 +1,7 @@
+# 최신 프레임의 사람 1명을 배송 대상으로 등록하고 외형 특징을 저장한다.
+string delivery_id
+---
+bool success
+string reason                  # ok, no_image, stale_image, no_person, multiple_people, invalid_appearance, ...
+string appearance_path
+string feature_version

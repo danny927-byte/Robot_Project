@@ -53,11 +53,16 @@ class Grid:
             return False
         return not np.any(cells >= occupied_threshold)
 
-    def segment_free(self, x0: float, y0: float, x1: float, y1: float, occupied_threshold: int = 50) -> bool:
-        """No occupied cell on the straight line (so a goal is not behind a wall)."""
-        steps = max(1, int(math.ceil(math.hypot(x1 - x0, y1 - y0) / (self.resolution / 2))))
+    def segment_free(self, x0: float, y0: float, x1: float, y1: float, occupied_threshold: int = 50,
+                     skip_start: float = 0.0) -> bool:
+        """No occupied cell on the straight line (so a goal is not behind a wall).
+        The first ``skip_start`` metres are ignored (the person's own cells)."""
+        length = math.hypot(x1 - x0, y1 - y0)
+        steps = max(1, int(math.ceil(length / (self.resolution / 2))))
         for i in range(steps + 1):
             t = i / steps
+            if t * length < skip_start:
+                continue
             cx, cy = self.to_cell(x0 + t * (x1 - x0), y0 + t * (y1 - y0))
             if not (0 <= cx < self.width and 0 <= cy < self.height):
                 return False
@@ -74,6 +79,9 @@ class ApproachSettings:
     occupied_threshold: int = 50
     unknown_is_occupied: bool = True
     max_person_distance: float = 10.0
+    # The person is itself an (inflated) obstacle on a costmap; ignore this radius
+    # around the person centre in the line-of-sight check. Must be < standoff - footprint_radius.
+    person_clearance: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -95,6 +103,8 @@ def candidate_goals(person_xy: Tuple[float, float], robot_xy: Tuple[float, float
         return []
     if math.hypot(px - rx, py - ry) > settings.max_person_distance:
         return []
+    if settings.person_clearance >= settings.standoff - settings.footprint_radius:
+        raise ValueError("person_clearance must be smaller than standoff - footprint_radius")
     toward_robot = math.atan2(ry - py, rx - px)
     scored = []
     for i in range(settings.samples):
@@ -103,7 +113,7 @@ def candidate_goals(person_xy: Tuple[float, float], robot_xy: Tuple[float, float
         if not grid.disc_free(gx, gy, settings.footprint_radius, settings.occupied_threshold,
                               settings.unknown_is_occupied):
             continue
-        if not grid.segment_free(px, py, gx, gy, settings.occupied_threshold):
+        if not grid.segment_free(px, py, gx, gy, settings.occupied_threshold, settings.person_clearance):
             continue  # free cell on the far side of a wall
         yaw = math.atan2(py - gy, px - gx)
         scored.append(((_angle_diff(a, toward_robot), math.hypot(gx - rx, gy - ry)), Goal(gx, gy, yaw)))

@@ -18,5 +18,7 @@ setup(
     zip_safe=True,
     license="TODO",
     tests_require=["pytest"],
-    entry_points={"console_scripts": []},
+    entry_points={"console_scripts": [
+        "approach_planner_node = target_navigation.approach_planner_node:main",
+    ]},
 )

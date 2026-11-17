@@ -9,7 +9,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from target_navigation.core import (  # noqa: E402
-    ApproachSettings, DepthSettings, Grid, Intrinsics, back_project, candidate_goals, choose_goal,
+    ApproachSettings, Grid, Intrinsics, back_project, candidate_goals, choose_goal,
     depth_to_meters, estimate_person_point, is_fresh, stamps_close,
 )
 
@@ -121,6 +121,19 @@ class ApproachTests(unittest.TestCase):
         self.assertIsNotNone(choose_goal((5, 5), (1, 5), closet, ApproachSettings(standoff=0.6)))
         self.assertIsNone(choose_goal((5, 5), (50, 50), room()))    # person too far: refuse
         self.assertIsNone(choose_goal((float("nan"), 5), (1, 5), room()))
+
+    def test_person_obstacle_on_costmap(self):
+        grid = room()
+        yy, xx = np.mgrid[0:200, 0:200]
+        d = np.hypot(xx * 0.05 + 0.025 - 5.0, yy * 0.05 + 0.025 - 5.0)
+        grid.data[d <= 0.2] = 100                                   # legs
+        grid.data[(d > 0.2) & (d <= 0.45)] = 99                     # inscribed inflation
+        grid.data[(d > 0.45) & (d <= 0.7)] = 40                     # decaying inflation
+        self.assertIsNone(choose_goal((5, 5), (1, 5), grid, ApproachSettings(occupied_threshold=70)))
+        g = choose_goal((5, 5), (1, 5), grid, ApproachSettings(occupied_threshold=70, person_clearance=0.5))
+        self.assertAlmostEqual(g.x, 4.0, places=6)
+        with self.assertRaises(ValueError):
+            choose_goal((5, 5), (1, 5), grid, ApproachSettings(person_clearance=0.8))
 
     def test_grid_from_msg_fields(self):
         g = Grid.from_msg_fields(0.1, -1.0, -2.0, 3, 2, [0, 0, 100, -1, 0, 0])

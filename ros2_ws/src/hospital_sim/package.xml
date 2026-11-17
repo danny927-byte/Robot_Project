@@ -3,7 +3,7 @@
 <package format="3">
   <name>hospital_sim</name>
   <version>0.1.0</version>
-  <description>Gazebo Sim worlds and bridges for the hospital delivery simulation. Currently a minimal fixed RGB-D camera test world (no robot).</description>
+  <description>Gazebo Sim worlds and bridges for the hospital delivery simulation. Camera test world, small hospital world (generated from config/hospital_layout.yaml), delivery_bot model, static map and scenario driver.</description>
   <maintainer email="todo@example.com">Robot_Project team</maintainer>
   <license>TODO</license>
 
@@ -16,6 +16,9 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>delivery_interfaces</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

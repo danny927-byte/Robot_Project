@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Generate the small hospital world, its static map and QR textures from one layout.
+
+    python3 ros2_ws/src/hospital_sim/scripts/generate_world.py          # from the repo root
+
+Inputs : hospital_sim/config/hospital_layout.yaml, data/examples/prescription.json
+Outputs: hospital_sim/worlds/hospital_small.sdf
+         hospital_sim/maps/hospital_small.pgm + .yaml   (walls + furniture only, no people:
+                                                        the map is built before people are placed)
+         hospital_sim/models/qr_*/materials/textures/qr.png, model.config
+
+Generated files are committed so the server does not need to run this; re-run
+after editing the layout. Needs numpy, OpenCV and PyYAML (no ROS).
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Dict, List, Sequence, Tuple
+from xml.sax.saxutils import escape
+
+import cv2
+import numpy as np
+import yaml
+
+PKG = Path(__file__).resolve().parents[1]
+SRC = PKG.parent
+REPO = SRC.parent.parent
+sys.path.insert(0, str(SRC / "delivery_mission"))
+from delivery_mission.core.payloads import parse_bag, parse_prescription  # noqa: E402
+from delivery_mission.core.qr import decode_qr, encode_qr  # noqa: E402
+
+MANNEQUIN = {  # metres; standing person approximated by boxes (YOLO detection on it is unverified)
+    "leg_h": 0.80, "leg_w": 0.34, "leg_d": 0.22,
+    "torso_h": 0.62, "torso_w": 0.42, "torso_d": 0.26,
+    "head_r": 0.11,
+}
+SKIN = (0.85, 0.68, 0.55)
+
+
+def rgba(c: Sequence[float]) -> str:
+    return f"{c[0]:.3f} {c[1]:.3f} {c[2]:.3f} 1"
+
+
+def material(c: Sequence[float]) -> str:
+    return (f"<material><ambient>{rgba(c)}</ambient><diffuse>{rgba(c)}</diffuse>"
+            f"<specular>0.1 0.1 0.1 1</specular></material>")
+
+
+def box_link(name: str, size: Tuple[float, float, float], pose: Tuple[float, ...], color, collide=True) -> str:
+    sx, sy, sz = size
+    geo = f"<geometry><box><size>{sx:.3f} {sy:.3f} {sz:.3f}</size></box></geometry>"
+    col = f"<collision name='{name}_col'>{geo}</collision>" if collide else ""
+    p = " ".join(f"{v:.4f}" for v in pose)
+    return (f"<link name='{name}'><pose>{p}</pose>{col}"
+            f"<visual name='{name}_vis'>{geo}{material(color)}</visual></link>")
+
+
+def wall_boxes(layout) -> List[Tuple[float, float, float, float]]:
+    """All walls (outer + inner) as axis-aligned rectangles [x1, y1, x2, y2]."""
+    w, h = layout["size"]
+    t = layout["wall_thickness"]
+    segments = [[0, 0, w, 0], [w, 0, w, h], [0, h, w, h], [0, 0, 0, h]] + layout["walls"]
+    rects = []
+    for x1, y1, x2, y2 in segments:
+        if x1 != x2 and y1 != y2:
+            raise ValueError(f"walls must be axis-aligned: {[x1, y1, x2, y2]}")
+        rects.append((min(x1, x2) - t / 2, min(y1, y2) - t / 2, max(x1, x2) + t / 2, max(y1, y2) + t / 2))
+    return rects
+
+
+def walls_model(layout) -> str:
+    links = []
+    hgt = layout["wall_height"]
+    for i, (x1, y1, x2, y2) in enumerate(wall_boxes(layout)):
+        links.append(box_link(f"wall_{i}", (x2 - x1, y2 - y1, hgt),
+                              ((x1 + x2) / 2, (y1 + y2) / 2, hgt / 2, 0, 0, 0), (0.92, 0.92, 0.88)))
+    for name, (x1, y1, x2, y2, fh) in layout["furniture"].items():
+        links.append(box_link(name, (x2 - x1, y2 - y1, fh), ((x1 + x2) / 2, (y1 + y2) / 2, fh / 2, 0, 0, 0),
+                              (0.55, 0.40, 0.25)))
+    return f"<model name='building'><static>true</static>{''.join(links)}</model>"
+
+
+def mannequin_model(name: str, spec) -> str:
+    m = MANNEQUIN
+    x, y, yaw = spec["pose"]
+    links = [
+        box_link("legs", (m["leg_d"], m["leg_w"], m["leg_h"]), (0, 0, m["leg_h"] / 2, 0, 0, 0), spec["lower"]),
+        box_link("torso", (m["torso_d"], m["torso_w"], m["torso_h"]),
+                 (0, 0, m["leg_h"] + m["torso_h"] / 2, 0, 0, 0), spec["upper"]),
+    ]
+    head_z = m["leg_h"] + m["torso_h"] + m["head_r"]
+    geo = f"<geometry><sphere><radius>{m['head_r']}</radius></sphere></geometry>"
+    links.append(f"<link name='head'><pose>0 0 {head_z:.3f} 0 0 0</pose>"
+                 f"<visual name='head_vis'>{geo}{material(SKIN)}</visual></link>")
+    return (f"<model name='{name}'><static>true</static><pose>{x} {y} 0 0 0 {yaw}</pose>"
+            f"{''.join(links)}</model>")
+
+
+def qr_payload(spec) -> str:
+    if "payload_file" in spec:
+        text = (REPO / spec["payload_file"]).read_text(encoding="utf-8")
+        return parse_prescription(text).to_payload()  # validated, compact
+    text = json.dumps(spec["payload"], separators=(",", ":"), sort_keys=True)
+    parse_bag(text)
+    return text
+
+
+def qr_model(name: str, spec) -> str:
+    x, y, z, yaw = spec["pose"]
+    s = spec["size"]
+    # A plane facing +x of the model frame; yaw turns it toward the robot.
+    geo = f"<geometry><plane><normal>1 0 0</normal><size>{s} {s}</size></plane></geometry>"
+    mat = ("<material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>"
+           f"<pbr><metal><albedo_map>model://{name}/materials/textures/qr.png</albedo_map>"
+           "<metalness>0</metalness><roughness>1</roughness></metal></pbr></material>")
+    stand = box_link("stand", (0.04, 0.04, max(0.01, z - s / 2)), (0.03, 0, (z - s / 2) / 2, 0, 0, 0),
+                     (0.3, 0.3, 0.3))
+    return (f"<model name='{name}'><static>true</static><pose>{x} {y} 0 0 0 {yaw}</pose>"
+            f"<link name='board'><pose>0 0 {z} 0 0 0</pose><visual name='qr'>{geo}{mat}</visual>"
+            f"<visual name='back'><pose>0.011 0 0 0 0 0</pose><geometry><box><size>0.02 {s + 0.04} {s + 0.04}"
+            f"</size></box></geometry>{material((0.2, 0.2, 0.2))}</visual></link>{stand}</model>")
+
+
+def world_sdf(layout) -> str:
+    name = layout["world_name"]
+    people = "".join(mannequin_model(n, p) for n, p in layout["people"].items())
+    boards = "".join(qr_model(n, q) for n, q in layout["qr_boards"].items())
+    w, h = layout["size"]
+    return f"""<?xml version="1.0" ?>
+<!-- GENERATED by hospital_sim/scripts/generate_world.py from config/hospital_layout.yaml. Do not edit. -->
+<sdf version="1.9">
+  <world name="{escape(name)}">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <scene><ambient>0.7 0.7 0.7 1</ambient><background>0.8 0.8 0.8 1</background><shadows>false</shadows></scene>
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows><pose>{w / 2} {h / 2} 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse><specular>0.1 0.1 0.1 1</specular><direction>-0.3 0.2 -0.9</direction>
+    </light>
+    <model name="ground_plane"><static>true</static><link name="link">
+      <collision name="c"><geometry><plane><normal>0 0 1</normal><size>{w + 4} {h + 4}</size></plane></geometry></collision>
+      <visual name="v"><pose>{w / 2} {h / 2} 0 0 0 0</pose><geometry><plane><normal>0 0 1</normal><size>{w} {h}</size></plane></geometry>{material((0.75, 0.75, 0.72))}</visual>
+    </link></model>
+    {walls_model(layout)}
+    {people}
+    {boards}
+  </world>
+</sdf>
+"""
+
+
+def occupancy(layout) -> np.ndarray:
+    """uint8 PGM image: 0 = occupied, 254 = free (row 0 = top = max y)."""
+    res = layout["map_resolution"]
+    w, h = layout["size"]
+    margin = 0.5
+    W, H = int(round((w + 2 * margin) / res)), int(round((h + 2 * margin) / res))
+    grid = np.full((H, W), 254, np.uint8)
+    rects = wall_boxes(layout) + [tuple(v[:4]) for v in layout["furniture"].values()]
+    for x1, y1, x2, y2 in rects:
+        c1, c2 = int(math.floor((x1 + margin) / res)), int(math.ceil((x2 + margin) / res))
+        r1, r2 = int(math.floor((y1 + margin) / res)), int(math.ceil((y2 + margin) / res))
+        grid[H - r2:H - r1, c1:c2] = 0
+    # outside the building is not free space
+    out = np.ones_like(grid, bool)
+    ox1, oy1 = int(round(margin / res)), int(round(margin / res))
+    ox2, oy2 = int(round((w + margin) / res)), int(round((h + margin) / res))
+    out[H - oy2:H - oy1, ox1:ox2] = False
+    grid[out] = 205  # unknown
+    return grid
+
+
+def write_map(layout, out_dir: Path) -> Tuple[Path, Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    name = layout["world_name"]
+    grid = occupancy(layout)
+    pgm = out_dir / f"{name}.pgm"
+    cv2.imwrite(str(pgm), grid)
+    meta = {
+        "image": pgm.name, "mode": "trinary", "resolution": layout["map_resolution"],
+        "origin": [-0.5, -0.5, 0.0], "negate": 0, "occupied_thresh": 0.65, "free_thresh": 0.25,
+    }
+    yml = out_dir / f"{name}.yaml"
+    yml.write_text("# GENERATED by scripts/generate_world.py (walls + furniture, no people)\n"
+                   + yaml.safe_dump(meta, sort_keys=False), encoding="utf-8")
+    return pgm, yml
+
+
+def write_qr_models(layout, models_dir: Path) -> Dict[str, str]:
+    payloads = {}
+    for name, spec in layout["qr_boards"].items():
+        text = qr_payload(spec)
+        img = encode_qr(text, module_px=12, border_modules=4)
+        if decode_qr(img) != [text]:
+            raise RuntimeError(f"generated QR for {name} does not decode")
+        tex = models_dir / name / "materials" / "textures"
+        tex.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(tex / "qr.png"), img)
+        (models_dir / name / "model.config").write_text(
+            f"<?xml version='1.0'?>\n<model><name>{name}</name><version>1.0</version>"
+            f"<sdf version='1.9'>model.sdf</sdf><description>QR texture holder (generated)</description></model>\n",
+            encoding="utf-8")
+        payloads[name] = text
+    return payloads
+
+
+def main() -> int:
+    layout = yaml.safe_load((PKG / "config" / "hospital_layout.yaml").read_text(encoding="utf-8"))
+    (PKG / "worlds").mkdir(exist_ok=True)
+    sdf = PKG / "worlds" / f"{layout['world_name']}.sdf"
+    sdf.write_text(world_sdf(layout), encoding="utf-8")
+    pgm, yml = write_map(layout, PKG / "maps")
+    payloads = write_qr_models(layout, PKG / "models")
+    print(f"wrote {sdf.relative_to(REPO)}")
+    print(f"wrote {pgm.relative_to(REPO)}, {yml.relative_to(REPO)}")
+    for name, text in payloads.items():
+        print(f"wrote models/{name}/materials/textures/qr.png  payload={text}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

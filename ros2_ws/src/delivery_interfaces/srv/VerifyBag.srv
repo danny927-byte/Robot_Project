@@ -1,0 +1,5 @@
+string delivery_id
+string scanned_payload         # 봉투 QR에서 읽은 문자열
+---
+bool ok
+string reason                  # ok, not_ready, package_mismatch, prescription_mismatch, unreadable:<..>

@@ -18,5 +18,9 @@ setup(
     zip_safe=True,
     license="TODO",
     tests_require=["pytest"],
-    entry_points={"console_scripts": []},
+    entry_points={"console_scripts": [
+        "mission_node = delivery_mission.mission_node:main",
+        "pharmacy_node = delivery_mission.pharmacy_node:main",
+        "qr_scanner_node = delivery_mission.qr_scanner_node:main",
+    ]},
 )

@@ -1,0 +1,4 @@
+string delivery_id
+---
+bool success
+string reason

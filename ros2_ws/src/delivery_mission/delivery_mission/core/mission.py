@@ -22,7 +22,7 @@ Rules carried over from AGENTS.md / docs/06:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, List, Optional, Sequence
 
 # ---- states -----------------------------------------------------------------

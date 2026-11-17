@@ -8,7 +8,8 @@
 - 구현(합성 단위 테스트만 통과): ROS 독립 의복 특징 추출·저장·비교 `ros2_ws/src/patient_perception/core` — [구현 기록](docs/08-implementation-log.md).
 - 미정: Linux 서버 주소·계정·SSH 포트, 배포판·하드웨어 사양.
 - 미실행: 서버 SSH 연결, ROS 2/Gazebo/Nav2 설치·기동, 카메라 렌더링 검증, `colcon build`.
-- 미구현: 병원 월드, 사람 탐지(YOLO) 연동, ROS 노드, 약국 왕복·대상 접근 기능.
+- 작성(미실행): 소형 병원 월드·배송 로봇·Nav2 설정, 처방 QR → 가상 약국 → 재매칭 → 접근 → 가상 인계 ROS 노드와 launch. ROS 없이 core 단위 테스트만 통과 — [구현 기록](docs/08-implementation-log.md) 단계 D·E.
+- 미확인: 서버 빌드·실행, YOLO 가중치와 마네킹 검출, Nav2 주행.
 
 ## 개발 환경의 역할
 

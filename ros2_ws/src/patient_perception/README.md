@@ -1,6 +1,6 @@
 # patient_perception
 
-의복 외형 특징으로 배송 대상 환자를 다시 찾는 인지 패키지. 현재는 ROS에 의존하지 않는 `core/`만 있다. ROS 노드(cv_bridge·YOLO·디버그 토픽)는 서버 환경 확정 뒤 이 core를 감싸는 얇은 어댑터로 추가한다.
+의복 외형 특징으로 배송 대상 환자를 다시 찾는 인지 패키지. ROS에 의존하지 않는 `core/`(특징·매칭·YOLO 전후처리)와 이를 감싸는 `appearance_node`(등록·재매칭·RGB-D 위치 서비스)가 있다. **노드는 서버에서 아직 실행하지 않았다.**
 
 ## core 구성
 
@@ -9,6 +9,8 @@
 | `core/config.py` | `FeatureConfig`(특징 추출 파라미터, 지문 기반 `version`), `MatchConfig`(판정 임계값), YAML 로더 |
 | `core/appearance.py` | 사람 박스 → 상·하의 ROI → HSV 특징, `Appearance` JSON 저장/로드 (`schema_version` 1) |
 | `core/matching.py` | 유사도 계산, 후보 순위, MATCH/HOLD 판정 |
+| `core/detector.py` | letterbox·좌표 복원, YOLO ONNX 출력 해석(NMS/end-to-end), OpenCV DNN 탐지기 |
+| `appearance_node.py` | `/perception/register_appearance`, `/perception/find_target` 서비스, `/perception/debug_image` |
 | `config/appearance_features.yaml` | 개발용 초기값. 시험 장면으로 튜닝하지 않는다 |
 
 ## 특징과 점수 정의
