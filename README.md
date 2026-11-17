@@ -51,4 +51,3 @@ Robot_Project/
 - [구현 인계서](docs/07-claude-code-handoff.md)
 - [구현 기록](docs/08-implementation-log.md)
 - [자산 출처 관리](assets/README.md)
-- [초기 구성 작업 기록](docs/superpowers/plans/2026-11-03-remote-setup.md)
