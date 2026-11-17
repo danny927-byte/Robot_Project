@@ -13,14 +13,20 @@ set -u
 WORLD="${1:-camera_test.sdf}"
 DURATION="${DURATION:-35}"   # ros2 topic hz 측정 시간(초), 30초 이상
 WARMUP="${WARMUP:-15}"       # gz sim 기동·렌더 준비 대기(초)
+# 서버(G210/nouveau)에서 --headless-rendering(EGL)은 Mesa driCreateNewScreen3에서 segfault한다(2026-11-18 확인).
+# 그래서 기본은 false: 디스플레이 세션(DISPLAY=:0, GLX llvmpipe)으로 렌더링한다. SSH에서는 DISPLAY=:0을 지정한다.
+HEADLESS_RENDERING="${HEADLESS_RENDERING:-false}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/data/runtime/camera_test/$(date +%Y%m%d-%H%M%S)-${WORLD%.sdf}"
 mkdir -p "$OUT"
 
 if [ -f "$ROOT/ros2_ws/install/setup.bash" ]; then
+  # colcon/ROS setup 스크립트는 미정의 변수(COLCON_TRACE 등)를 참조하므로 source 동안 set -u를 끈다
+  set +u
   # shellcheck disable=SC1091
   source "$ROOT/ros2_ws/install/setup.bash"
+  set -u
 else
   echo "ros2_ws/install/setup.bash 없음: 먼저 colcon build 하세요" >&2
   exit 1
@@ -34,10 +40,10 @@ echo "world=$WORLD duration=${DURATION}s out=$OUT"
   echo "os: $(. /etc/os-release && echo "$PRETTY_NAME")"
   echo "ros: ${ROS_DISTRO:-?}  gz: $(gz sim --versions 2>/dev/null | tr '\n' ' ')"
   echo "renderer: $(LIBGL_ALWAYS_SOFTWARE=1 glxinfo -B 2>/dev/null | grep -m1 'renderer string' || echo 'glxinfo 없음/디스플레이 없음')"
-  echo "world: $WORLD"
+  echo "world: $WORLD  headless_rendering: $HEADLESS_RENDERING  DISPLAY=${DISPLAY:-}"
 } > "$OUT/env.txt"
 
-ros2 launch hospital_sim camera_test.launch.py world:="$WORLD" > "$OUT/launch.log" 2>&1 &
+ros2 launch hospital_sim camera_test.launch.py world:="$WORLD" headless_rendering:="$HEADLESS_RENDERING" > "$OUT/launch.log" 2>&1 &
 LAUNCH_PID=$!
 cleanup() {
   kill -INT "$LAUNCH_PID" 2>/dev/null
@@ -49,6 +55,10 @@ trap cleanup EXIT
 
 sleep "$WARMUP"
 GZ_PID="$(pgrep -f "gz sim -s -r" | head -1)"
+if [ -z "$GZ_PID" ]; then
+  echo "gz sim 이 기동 후 종료됨: $OUT/launch.log 확인" | tee "$OUT/summary.txt" >&2
+  exit 1
+fi
 # gz sim 서버는 ruby 래퍼가 띄운 자식 프로세스일 수 있다: 가장 CPU를 많이 쓰는 gz 프로세스를 함께 기록
 echo "gz pids: $(pgrep -af 'gz sim' | tr '\n' ';')" >> "$OUT/env.txt"
 
@@ -60,7 +70,7 @@ done
 
 # 2) RTF: gz 월드 통계 (DURATION 동안 1초 간격 샘플)
 ( for _ in $(seq 1 "$DURATION"); do
-    gz topic -e -n 1 -t /world/camera_test/stats 2>/dev/null \
+    timeout 5 gz topic -e -n 1 -t /world/camera_test/stats 2>/dev/null \
       | grep -m1 -A0 'real_time_factor' ; sleep 1
   done ) > "$OUT/rtf.txt" 2>&1 &
 

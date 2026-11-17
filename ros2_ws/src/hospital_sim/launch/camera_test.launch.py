@@ -5,7 +5,9 @@
 
 - Gazebo는 서버 전용(-s)으로 바로 시작(-r)한다. GUI 없음.
 - 서버 GPU(G210/nouveau)에서는 하드웨어 가속을 쓸 수 없으므로 LIBGL_ALWAYS_SOFTWARE=1로 렌더링한다.
-- 디스플레이가 없는 셸(SSH 등)에서는 headless_rendering:=true(기본)로 EGL 렌더링을 쓴다.
+- 서버에서는 EGL 렌더링(--headless-rendering, ogre2)이 Mesa 초기화 중 segfault한다(2026-11-18 확인).
+  그래서 기본은 headless_rendering:=false이고 월드는 ogre(GLX)를 쓴다. 디스플레이 세션이 필요하다:
+  SSH에서는 로그인된 데스크톱의 DISPLAY=:0을 지정한다.
 """
 
 import os
@@ -31,8 +33,8 @@ def generate_launch_description():
             'world', default_value='camera_test.sdf',
             description='hospital_sim/worlds 안의 월드 파일 이름'),
         DeclareLaunchArgument(
-            'headless_rendering', default_value='true',
-            description='true면 --headless-rendering(EGL)로 디스플레이 없이 센서 렌더링'),
+            'headless_rendering', default_value='false',
+            description='true면 --headless-rendering(EGL). 서버(G210/nouveau)에서는 segfault하므로 기본 false'),
 
         SetEnvironmentVariable('LIBGL_ALWAYS_SOFTWARE', '1'),
 
