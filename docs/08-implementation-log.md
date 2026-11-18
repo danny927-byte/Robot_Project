@@ -226,3 +226,15 @@ py_compile 전체, pyflakes(의도적 import 1건 외 경고 없음), package.xm
 4. `nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.
 5. `delivery_demo.launch.py` 전체 흐름 1회, 이어서 봉투 불일치·대상 미발견 실패 경로 시연.
 6. MPPI 설정(`nav2_mppi.yaml`)과 실험 실행기(`experiment_runner`)는 위가 동작한 뒤 추가.
+
+## 공개 자산 소형 병원 적용 — 2026-11-18
+
+배송 브랜치 `0a244ef`에 main의 카메라 실측 수정과 cleanup 수정 `303a40d`를 통합한 별도 작업입니다. AWS 원본 커밋과 Fuel 버전을 고정했고 준비 도구가 SHA-256을 검증합니다. 사람 3명과 의자, 약국 카운터·병원 표지에 공개 메시를 연결하고 지도 충돌 영역을 갱신했습니다. 출처·수정 사항은 `assets/README.md`에 기록했습니다.
+
+ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX와 `DISPLAY`/소프트웨어 렌더링 조건을 유지합니다. Python 준비 도구는 3.12 지원 표준 문법과 curl을 사용합니다. Mac 검증 환경은 Python 3.13, OpenCV 4.12.0.88, NumPy 2.2.6, PyYAML 6.0.3(임시 venv)입니다. 이는 서버 apt 환경 검증을 대체하지 않습니다.
+
+로컬 검증: patient_perception 28개, delivery_mission 21개, target_navigation 12개, hospital_sim 14개(총 75개) 통과. 실제 준비 자산을 임시 설치 경로로 복사한 URI·OBJ/MTL·Collada 텍스처 검사, 오프라인 재준비, 해시 불일치/위험 ZIP 경로 거부와 기존 출력 보존을 확인했습니다. Python 3.12 문법 파싱, SDF/package XML·YAML 파싱, check_local.sh도 통과했습니다.
+
+리뷰에서 QR 뒷판의 전면 가림과 초기 처방 QR의 화각 밖 잘림을 발견했습니다. 뒷판을 QR 뒤로 옮기고 처방 QR을 y=1.1 m, 크기 0.45 m로 조정했습니다. 실제 생성 payload의 모듈 수와 카메라의 0.10 m 오프셋을 사용해 네 모서리 화각·모듈당 3px 이상을 검증했습니다. 두 문제 모두 수정 전 테스트 실패와 수정 후 통과를 확인했습니다.
+
+서버 ROS 빌드, 모델 렌더링, 실제 사람 검출 및 전체 항법 실행은 아직 하지 않았습니다. 이 Mac에는 ros2/colcon/gz 명령이 없습니다. 로컬 검증 성공은 서버 성공을 뜻하지 않습니다.

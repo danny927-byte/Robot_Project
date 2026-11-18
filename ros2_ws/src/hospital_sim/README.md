@@ -34,3 +34,22 @@ ros2 launch hospital_sim camera_test.launch.py world:=camera_test_low.sdf   # 32
 - Gazebo rgbd_camera의 depth는 `32FC1`(float, m)로 브리지된다(2026-11-18 서버 실측).
 - 영상 중심 5x5 깊이 중앙값 ≈ 1.75 m. 위쪽(하늘)은 `inf`, 아래쪽은 바닥까지의 거리.
 - frame_id는 `camera_link`로 설정했다. 광학 좌표계(`*_optical_frame`)와 TF는 아직 없다. 로봇을 넣을 때 정리한다.
+
+## 공개 자산 소형 병원 (배송 브랜치 기반)
+
+대기실·복도·약국 배치에 AWS 카운터·표지, Fuel 의자·정적 사람 모델을 연결했습니다. 출처·수정·라이선스는 저장소 루트의 `assets/README.md`, 해시는 `config/public_assets.json`에 있습니다.
+
+```bash
+# 저장소 루트에서 먼저 자산 준비
+python3 ros2_ws/src/hospital_sim/scripts/prepare_assets.py
+source /opt/ros/jazzy/setup.bash
+cd ros2_ws
+colcon build --packages-up-to hospital_sim
+source install/setup.bash
+export DISPLAY=:0
+ros2 launch hospital_sim hospital.launch.py
+```
+
+대상은 ROS 2 Jazzy + Gazebo Sim 8.15/Harmonic입니다. GUI를 끈 `headless:=true`도 EGL 옵션을 쓰지 않으며, Ogre1/GLX를 사용하므로 로그인된 디스플레이가 필요합니다. `LIBGL_ALWAYS_SOFTWARE=1`은 launch에서 설정합니다. CMake는 준비된 모델을 share 경로에 설치하며 실행은 설치된 경로를 사용합니다. 자산을 준비/변경한 뒤에는 다시 빌드해야 합니다. 카메라 단독 시험은 공개 자산 없이도 빌드·실행할 수 있습니다.
+
+소형 병원의 카메라·LiDAR 동시 렌더링, 사람 검출·재매칭, QR 디코딩과 Nav2 왕복은 서버 미검증입니다. 카메라 단독 시험의 실측을 소형 병원 전체의 성공으로 해석하지 않습니다.

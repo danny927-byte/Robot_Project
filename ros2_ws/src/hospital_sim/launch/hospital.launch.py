@@ -22,6 +22,9 @@ def generate_launch_description():
     layout_file = os.path.join(share, "config", "hospital_layout.yaml")
     with open(layout_file, encoding="utf-8") as f:
         layout = yaml.safe_load(f)
+    assets = os.path.join(share, "models", "public_assets")
+    if not os.path.isfile(os.path.join(assets, "READY.json")):
+        raise RuntimeError("Public models missing. Run python3 ros2_ws/src/hospital_sim/scripts/prepare_assets.py, then rebuild hospital_sim")
     world = os.path.join(share, "worlds", f"{layout['world_name']}.sdf")
     sx, sy, syaw = layout["robot_spawn"]
     headless = LaunchConfiguration("headless")
@@ -38,8 +41,9 @@ def generate_launch_description():
         DeclareLaunchArgument("scenario", default_value="true", description="move patient_a to the waiting room"),
         SetEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE", "1"),
         AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.join(share, "models")),
+        AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", assets),
 
-        ExecuteProcess(cmd=["gz", "sim", "-s", "-r", "--headless-rendering", "-v", "2", world],
+        ExecuteProcess(cmd=["gz", "sim", "-s", "-r", "-v", "2", world],
                        output="screen", condition=IfCondition(headless)),
         ExecuteProcess(cmd=["gz", "sim", "-r", "-v", "2", world],
                        output="screen", condition=UnlessCondition(headless)),
