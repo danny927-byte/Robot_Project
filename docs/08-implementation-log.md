@@ -74,7 +74,7 @@ OpenCV 4.10.0 / NumPy 1.26.4 (저장소 밖 임시 venv): Ran 23 tests — OK
 
 ## 단계 C-1: 고정 RGB-D 카메라 시험 월드 — 2026-11-17
 
-**상태: 코드만 작성. 빌드·실행·측정은 미실행.** 이 작업은 Claude Code 클라우드 컨테이너(Ubuntu 24.04, 4 vCPU)에서 했고, 컨테이너에는 ROS 2·Gazebo가 없다. `packages.ros.org` 설치를 시도했으나 네트워크 정책(HTTPS 전용 프록시, 해당 호스트는 평문 HTTP)으로 실패했다. 컨테이너에서 측정해도 서버(G210/nouveau, 소프트웨어 렌더링)의 수치가 아니므로 측정은 서버에서 한다.
+**상태: 서버에서 빌드·실행·측정 완료 (2026-11-18).** 아래 「서버 실측」 참고. 코드 작성(2026-11-17)은 Claude Code 클라우드 컨테이너(Ubuntu 24.04, 4 vCPU)에서 했고, 컨테이너에는 ROS 2·Gazebo가 없다. `packages.ros.org` 설치를 시도했으나 네트워크 정책(HTTPS 전용 프록시, 해당 호스트는 평문 HTTP)으로 실패했다. 컨테이너에서 측정해도 서버(G210/nouveau, 소프트웨어 렌더링)의 수치가 아니므로 측정은 서버에서 한다.
 
 **변경 파일**
 
@@ -86,7 +86,7 @@ OpenCV 4.10.0 / NumPy 1.26.4 (저장소 밖 임시 venv): Ran 23 tests — OK
 
 - 카메라 (0, 0, 0.5) +x 방향, HFOV 1.047, near 0.1 / far 10 m. 상자 중심 (2.0, 0, 0.5), 한 변 0.5 m → 앞면 x = 1.75 m.
 - 영상 중심 depth 기대값 1.75 m. 640x480에서 fx ≈ 554.4이므로 상자 앞면은 중심 ±79 px 영역.
-- depth encoding은 `32FC1`(m)로 예상한다. 아직 실측하지 않았다.
+- depth encoding은 `32FC1`(m)로 예상했고, 서버 실측으로 확인했다.
 
 **실행한 검증 (정적 검사만)**
 
@@ -97,32 +97,49 @@ launch/*.py, check_depth.py  py_compile OK
 measure_camera_test.sh    bash -n OK
 ```
 
-**측정 결과**
+**서버 실측 (2026-11-18)**
 
-| 항목 | 640x480 / 10Hz | 320x240 / 5Hz |
-| --- | --- | --- |
-| `colcon build` | 미확인 | — |
-| `/camera/image` Hz (30초 이상) | 미확인 | 미확인 |
-| `/camera/depth_image` Hz | 미확인 | 미확인 |
-| `/camera/camera_info` Hz | 미확인 | 미확인 |
-| depth encoding / 단위 | 미확인 (예상 `32FC1` / m) | 미확인 |
-| 중심 depth (기대 1.75 m) | 미확인 | 미확인 |
-| `gz sim` CPU% | 미확인 | 미확인 |
-| real-time factor | 미확인 | 미확인 |
-
-- 320x240 / 5Hz 월드는 10Hz가 안 나올 때 바로 쓸 수 있도록 미리 넣었다. 실제로 필요한지는 미확인이다.
-- `--headless-rendering`(EGL)과 `LIBGL_ALWAYS_SOFTWARE=1` 조합이 서버에서 센서를 렌더링하는지 미확인. 안 되면 디스플레이가 있는 세션에서 `headless_rendering:=false`로 시험한다.
-
-**서버에서 할 일**
+환경: `zaeyonglee-X299-DESIGNARE-EX`(32 CPU), Ubuntu 24.04.4, ROS 2 Jazzy, Gazebo Sim 8.15.0, 렌더러 llvmpipe(LLVM 20.1.2, Mesa 25.2.8), `LIBGL_ALWAYS_SOFTWARE=1`, `DISPLAY=:0`(로그인된 데스크톱 세션).
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-cd ros2_ws && colcon build --packages-select hospital_sim && cd ..
-bash scripts/measure_camera_test.sh
-bash scripts/measure_camera_test.sh camera_test_low.sdf   # 10Hz 미달일 때
+cd ros2_ws && colcon build --packages-select hospital_sim && cd ..   # 성공 (1 package finished)
+DISPLAY=:0 bash scripts/measure_camera_test.sh
+DISPLAY=:0 bash scripts/measure_camera_test.sh camera_test_low.sdf
 ```
 
-`summary.txt`의 값을 위 표에 옮긴다.
+원자료: `data/runtime/camera_test/20261118-020008-camera_test/`, `data/runtime/camera_test/20261118-020116-camera_test_low/` (Git 제외)
+
+| 항목 | 640x480 / 10Hz | 320x240 / 5Hz |
+| --- | --- | --- |
+| `colcon build` | 성공 | — |
+| `/camera/image` Hz (35초) | 9.63 (min 0.088 s, max 0.306 s, n=314) | 5.00 (max 0.204 s) |
+| `/camera/depth_image` Hz | 9.69 (min 0.087 s, max 0.302 s, n=318) | 5.00 (max 0.204 s) |
+| `/camera/camera_info` Hz | 9.99 (max 0.101 s) | 5.00 (max 0.201 s) |
+| depth encoding / 단위 | `32FC1` / m, frame_id `camera_link` | `32FC1` / m |
+| 중심 5x5 depth (기대 1.75 m) | 1.7500 m → OK | 1.7500 m → OK |
+| `gz sim` 서버 CPU% (top 평균, 100% = 1코어) | 약 147% | 약 64% |
+| real-time factor (35 샘플) | 평균 1.000 (0.999–1.001) | 평균 1.000 (0.996–1.001) |
+
+- 640x480에서도 RTF 1.0과 약 10 Hz를 유지했다. 320x240 월드는 지금은 필요 없다.
+- 640x480의 image/depth가 ROS 쪽에서 9.6–9.7 Hz이고 간헐적으로 0.3 s 간격이 생긴다. 같은 월드에서 `gz topic -f -t /camera/image`(Gazebo 쪽)는 9.92–10.05 Hz였고 camera_info는 9.99 Hz이므로, 렌더링보다는 Python `ros2 topic hz` 3개가 1.2 MB 영상을 동시에 받는 쪽의 지연으로 추정한다. 확정하지 않았다.
+- top의 짧은 `ruby`/`gz-transport-to` 항목(샘플 1개)은 RTF 측정용 `gz topic` 호출이다. 표의 CPU는 35초 내내 잡힌 `gz sim` 서버 프로세스 값이다.
+- 깊이: 위쪽(하늘) `inf`, 아래쪽 바닥 약 1.16 m, 유한 화소 152586/307200(640x480).
+
+**실측 중 발견·수정한 문제**
+
+1. `measure_camera_test.sh`의 `set -u`가 colcon `install/setup.bash`의 미정의 변수(`COLCON_TRACE`)에서 바로 종료 → source 동안 `set +u`.
+2. `--headless-rendering`(EGL)에서 `gz sim`이 Mesa `driCreateNewScreen3`에서 segfault. `EGL_PLATFORM=surfaceless`, `MESA_LOADER_DRIVER_OVERRIDE=llvmpipe`, `GALLIUM_DRIVER=llvmpipe`로도 동일.
+3. `--headless-rendering` 없이 `DISPLAY=:0`이어도 `render_engine=ogre2`는 OGRE-Next GL3Plus 플러그인 설치 중 EGL 장치를 열다 같은 위치에서 segfault(`libEGL warning: Not allowed to force software rendering when API explicitly selects a hardware device`). → 두 월드의 Sensors 플러그인을 `render_engine=ogre`(Ogre1, GLX)로 변경. 이 조합에서 RGB(`RGB_INT8`)·depth(`R_FLOAT32`) 모두 렌더링됨.
+4. gz가 죽으면 RTF 루프의 `gz topic -e -n 1`이 무한 대기 → `timeout 5` 추가, 기동 후 gz 프로세스가 없으면 즉시 종료하도록 수정.
+5. launch의 `headless_rendering` 기본값을 `false`로, 측정 스크립트도 `HEADLESS_RENDERING=false`(기본)를 넘기도록 변경.
+
+**남은 제약·미확인**
+
+- 센서 렌더링에 디스플레이 세션(`DISPLAY=:0`)이 필요하다. 데스크톱에 로그인되어 있지 않거나 SSH만 있는 상태에서는 아직 방법이 없다(Xvfb 등은 미시험).
+- Ogre1은 Gazebo Harmonic에서 기능이 제한된다(PBR 재질, 일부 센서). 병원 자산·사람 모델을 넣을 때 외형이 의복 특징 추출에 충분한지 확인해야 한다.
+- SDF 경고: `<gz_frame_id>`가 sensor 하위 요소로 정의되지 않았다는 경고가 나오지만 frame_id는 `camera_link`로 나왔다.
+- 광학 좌표계·TF는 아직 없다(로봇을 넣을 때 정리).
 
 ## 단계 D: ROS 독립 배송·접근·탐지 core — 2026-11-17
 
@@ -209,3 +226,15 @@ py_compile 전체, pyflakes(의도적 import 1건 외 경고 없음), package.xm
 4. `nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.
 5. `delivery_demo.launch.py` 전체 흐름 1회, 이어서 봉투 불일치·대상 미발견 실패 경로 시연.
 6. MPPI 설정(`nav2_mppi.yaml`)과 실험 실행기(`experiment_runner`)는 위가 동작한 뒤 추가.
+
+## 공개 자산 소형 병원 적용 — 2026-11-18
+
+배송 브랜치 `0a244ef`에 main의 카메라 실측 수정과 cleanup 수정 `303a40d`를 통합한 별도 작업입니다. AWS 원본 커밋과 Fuel 버전을 고정했고 준비 도구가 SHA-256을 검증합니다. 사람 3명과 의자, 약국 카운터·병원 표지에 공개 메시를 연결하고 지도 충돌 영역을 갱신했습니다. 출처·수정 사항은 `assets/README.md`에 기록했습니다.
+
+ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX와 `DISPLAY`/소프트웨어 렌더링 조건을 유지합니다. Python 준비 도구는 3.12 지원 표준 문법과 curl을 사용합니다. Mac 검증 환경은 Python 3.13, OpenCV 4.12.0.88, NumPy 2.2.6, PyYAML 6.0.3(임시 venv)입니다. 이는 서버 apt 환경 검증을 대체하지 않습니다.
+
+로컬 검증: patient_perception 28개, delivery_mission 21개, target_navigation 12개, hospital_sim 14개(총 75개) 통과. 실제 준비 자산을 임시 설치 경로로 복사한 URI·OBJ/MTL·Collada 텍스처 검사, 오프라인 재준비, 해시 불일치/위험 ZIP 경로 거부와 기존 출력 보존을 확인했습니다. Python 3.12 문법 파싱, SDF/package XML·YAML 파싱, check_local.sh도 통과했습니다.
+
+리뷰에서 QR 뒷판의 전면 가림과 초기 처방 QR의 화각 밖 잘림을 발견했습니다. 뒷판을 QR 뒤로 옮기고 처방 QR을 y=1.1 m, 크기 0.45 m로 조정했습니다. 실제 생성 payload의 모듈 수와 카메라의 0.10 m 오프셋을 사용해 네 모서리 화각·모듈당 3px 이상을 검증했습니다. 두 문제 모두 수정 전 테스트 실패와 수정 후 통과를 확인했습니다.
+
+서버 ROS 빌드, 모델 렌더링, 실제 사람 검출 및 전체 항법 실행은 아직 하지 않았습니다. 이 Mac에는 ros2/colcon/gz 명령이 없습니다. 로컬 검증 성공은 서버 성공을 뜻하지 않습니다.

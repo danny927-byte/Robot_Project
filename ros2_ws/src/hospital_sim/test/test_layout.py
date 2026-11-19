@@ -8,6 +8,7 @@ import math
 import os
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from collections import deque
 
 import cv2
@@ -49,6 +50,23 @@ class LayoutTests(unittest.TestCase):
         row = self.pgm.shape[0] - 1 - int((y - self.origin[1]) / self.res)
         return row, col
 
+    def test_public_models_replace_primitive_people_and_furniture(self):
+        world = gw.world_sdf(self.layout)
+        self.assertIn("patient_blue_black", world)
+        self.assertIn("patient_red_black", world)
+        self.assertIn("patient_blue_light", world)
+        self.assertIn("nursesstation", world)
+        self.assertNotIn("head_vis", world)
+        self.assertNotIn("<render_engine>ogre2", world)
+
+    def test_qr_backing_is_behind_positive_x_front(self):
+        for name, spec in self.layout['qr_boards'].items():
+            model = ET.fromstring(gw.qr_model(name, spec))
+            back = model.find("link[@name='board']/visual[@name='back']")
+            x = float(back.find('pose').text.split()[0])
+            thickness = float(back.find('geometry/box/size').text.split()[0])
+            self.assertLess(x + thickness / 2, 0, 'backing occludes the +x facing QR')
+
     def test_committed_files_match_layout(self):
         self.assertTrue(np.array_equal(self.pgm, gw.occupancy(self.layout)), "re-run generate_world.py")
         with open(os.path.join(PKG, "worlds", "hospital_small.sdf"), encoding="utf-8") as f:
@@ -89,10 +107,24 @@ class LayoutTests(unittest.TestCase):
         home = self.layout["locations"]["home"]
         a = self.layout["people"]["patient_a"]["pose"]
         self.assertTrue(self._in_view(home, a[:2]), "patient_a not fully in view at registration")
-        qr = self.layout["qr_boards"]["qr_prescription"]["pose"]
-        d = math.hypot(qr[0] - home[0], qr[1] - home[1])
-        px_per_module = 0.4 / 37 * (320 / math.tan(HFOV / 2)) / d
-        self.assertGreaterEqual(px_per_module, 3.0, "prescription QR too small in the image")
+        spec = self.layout["qr_boards"]["qr_prescription"]
+        x, y, z, yaw = spec['pose']
+        cam_x = home[0] + .10 * math.cos(home[2])
+        cam_y = home[1] + .10 * math.sin(home[2])
+        fx = 320 / math.tan(HFOV / 2)
+        projected = []
+        for side in (-1, 1):
+            dx = x - math.sin(yaw) * side * spec['size']/2 - cam_x
+            dy = y + math.cos(yaw) * side * spec['size']/2 - cam_y
+            depth = dx*math.cos(home[2]) + dy*math.sin(home[2])
+            lateral = -dx*math.sin(home[2]) + dy*math.cos(home[2])
+            self.assertGreater(depth, .1)
+            self.assertLessEqual(abs(math.atan2(lateral, depth)), HFOV/2, 'QR corner outside image')
+            for vertical in (-1, 1):
+                self.assertLessEqual(abs(math.atan2(z+vertical*spec['size']/2-CAM_Z, depth)), VFOV/2)
+            projected.append(fx*lateral/depth)
+        modules = gw.encode_qr(gw.qr_payload(spec), module_px=1, border_modules=4).shape[1]
+        self.assertGreaterEqual(abs(projected[1]-projected[0])/modules, 3, 'QR modules too small')
 
     def test_every_seat_seen_from_some_observation_point(self):
         people = self.layout["people"]

@@ -1,67 +1,71 @@
-# 소형 병원 배치 (단일 원본). scripts/generate_world.py 가 이 파일에서
-#   worlds/hospital_small.sdf, maps/hospital_small.{pgm,yaml}, models/qr_*/ 텍스처를 생성한다.
-# 좌표: map 프레임 = Gazebo 월드 프레임, 원점은 건물 왼쪽 아래 모서리, 단위 m, yaw는 rad.
-# 수치는 docs/06 3.1의 초기 설계 제안값이며 시야·회전 공간 확인 후 조정한다.
-# 시야 계산 기준: 카메라 높이 1.0 m, 640x480, HFOV 60°(VFOV ≈ 46.8°). 키 1.7 m 마네킹 전신이
-# 세로 시야에 들어오려면 약 2.4 m 이상 떨어져야 한다(발끝 -1.0 m / 2.4 m ≈ -22.6°).
-#
-#   y=10 +----------------------------+----------------+
-#        | 대기실 (seats y=9)          |  약국          |
-#        |  B(1.5)   C(3.5)   A'(5.5) |   counter x≈11 |
-#   y=5  +---door----------------------+--door----------+
-#        |            복도 (y 3~5)                       |
-#   y=3  +-------------+---------------------------------+
-#        | 접수 home   |  (창고, 막힘)                    |
-#   y=0  +-------------+---------------------------------+
-#        x=0          x=4                              x=12
-
+# Metres/radians. Public furniture envelopes also generate the static map.
+# AWS Collada: centimetres; uniform scale 0.3 gives 2.10 x 1.45 x 0.91 m.
 world_name: hospital_small
 size: [12.0, 10.0]
 wall_thickness: 0.1
 wall_height: 2.2
 map_resolution: 0.05
-
-# [x1, y1, x2, y2]: 벽 중심선 (외벽은 자동 생성)
 walls:
-  - [0.0, 5.0, 2.5, 5.0]     # 대기실 남쪽 벽, 문 x 2.5~4.0
-  - [4.0, 5.0, 7.5, 5.0]
-  - [7.5, 5.0, 7.5, 10.0]    # 대기실 | 약국
-  - [7.5, 5.0, 9.0, 5.0]     # 약국 남쪽 벽, 문 x 9.0~10.5
-  - [10.5, 5.0, 12.0, 5.0]
-  - [4.0, 3.0, 12.0, 3.0]    # 복도 | 창고
-  - [4.0, 0.0, 4.0, 3.0]     # 접수 | 창고
-
-# 정적 가구: [x1, y1, x2, y2, height]
+- [0.0, 5.0, 2.5, 5.0]
+- [4.0, 5.0, 7.5, 5.0]
+- [7.5, 5.0, 7.5, 10.0]
+- [7.5, 5.0, 9.0, 5.0]
+- [10.5, 5.0, 12.0, 5.0]
+- [4.0, 3.0, 12.0, 3.0]
+- [4.0, 0.0, 4.0, 3.0]
 furniture:
-  pharmacy_counter: [11.2, 6.2, 11.7, 8.8, 1.0]
-  waiting_bench: [0.8, 9.55, 6.2, 9.85, 0.45]
-
-# 사람(정지 마네킹). 색은 RGB 0~1. scenario_node 가 등록 후 patient_a 를 seat 로 옮긴다
-# (환자가 대기실로 걸어간 것을 모사). 인지 노드는 이 이름·좌표를 받지 않는다.
+  pharmacy_counter: [9.4, 8.0, 11.8, 9.6, 0.93]
+  waiting_chair_0: [1.19, 9.27, 1.81, 9.9, 0.83]
+  waiting_chair_1: [3.19, 9.27, 3.81, 9.9, 0.83]
+  waiting_chair_2: [5.19, 9.27, 5.81, 9.9, 0.83]
 people:
-  patient_a: {pose: [3.5, 1.7, 3.1416], upper: [0.10, 0.25, 0.85], lower: [0.05, 0.05, 0.05],
-              seat: [5.5, 9.0, -1.5708]}
-  patient_b: {pose: [1.5, 9.0, -1.5708], upper: [0.85, 0.10, 0.10], lower: [0.05, 0.05, 0.05]}
-  patient_c: {pose: [3.5, 9.0, -1.5708], upper: [0.10, 0.25, 0.85], lower: [0.85, 0.85, 0.80]}
-
-# QR 판: 평면 한 장(앞면 법선이 yaw 방향). payload 는 시뮬레이션 전용 JSON.
+  patient_a:
+    pose: [3.5, 1.7, 3.1416]
+    upper: [0.1, 0.25, 0.85]
+    lower: [0.05, 0.05, 0.05]
+    seat: [5.5, 9.0, -1.5708]
+    asset: patient_blue_black
+  patient_b:
+    pose: [1.5, 9.0, -1.5708]
+    upper: [0.85, 0.1, 0.1]
+    lower: [0.05, 0.05, 0.05]
+    asset: patient_red_black
+  patient_c:
+    pose: [3.5, 9.0, -1.5708]
+    upper: [0.1, 0.25, 0.85]
+    lower: [0.85, 0.85, 0.8]
+    asset: patient_blue_light
 qr_boards:
   qr_prescription:
-    pose: [2.0, 0.8, 1.0, 3.1416]           # x, y, z(중심), yaw. 로봇 카메라에서 1.5 m
-    size: 0.4
-    payload_file: data/examples/prescription.json   # 저장소 루트 기준
+    pose: [2.0, 1.1, 1.0, 3.1416]
+    size: 0.45
+    payload_file: data/examples/prescription.json
   qr_bag:
-    pose: [11.15, 7.5, 1.25, 3.1416]
+    pose: [10.6, 7.98, 0.85, -1.5708]
     size: 0.35
     payload: {kind: bag, package_id: MOCK-PK-001, prescription_id: MOCK-RX-001, simulation_only: true}
-
-# 이름 있는 위치 [x, y, yaw]: mission_node 의 이동 목표
 locations:
-  home: [0.5, 1.5, 0.0]            # 접수 지점: patient_a 3.0 m(전신이 세로 시야 ±23° 안), 처방 QR 1.5 m
-  pharmacy: [10.25, 7.5, 0.0]      # 봉투 QR 을 0.9 m 앞에서 봄
+  home: [0.5, 1.5, 0.0]
+  pharmacy: [10.6, 7.1, 1.5708]
   waiting_room: [3.25, 4.0, 1.5708]
   obs_1: [2.5, 6.0, 1.5708]
   obs_2: [4.5, 6.0, 1.5708]
   obs_3: [3.5, 5.8, 1.5708]
-
 robot_spawn: [0.5, 1.5, 0.0]
+public_furniture:
+  pharmacy_counter:
+    uri: model://aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_visual.dae
+    mesh_pose: [10.6, 8.02, 0.01, 0, 0, 0]
+    scale: [0.3, 0.3, 0.3]
+  waiting_chair_0:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [1.5, 9.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]
+  waiting_chair_1:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [3.5, 9.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]
+  waiting_chair_2:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [5.5, 9.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]
