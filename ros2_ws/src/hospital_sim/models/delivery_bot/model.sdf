@@ -34,8 +34,15 @@
         <geometry><box><size>0.04 0.04 0.86</size></box></geometry>
         <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material>
       </visual>
+      <!-- 바퀴축(x=0)이 질량 중심 바로 아래라 캐스터가 뒤에만 있으면 앞으로 약 17° 기울어진다.
+           그러면 높이 0.25 m의 라이다가 0.8 m 앞 바닥을 장애물로 찍는다. 앞뒤 대칭 캐스터로 수평을 유지한다. -->
       <collision name="caster_col">
         <pose>-0.14 0 -0.03 0 0 0</pose>
+        <geometry><sphere><radius>0.03</radius></sphere></geometry>
+        <surface><friction><ode><mu>0.0</mu><mu2>0.0</mu2></ode></friction></surface>
+      </collision>
+      <collision name="front_caster_col">
+        <pose>0.14 0 -0.03 0 0 0</pose>
         <geometry><sphere><radius>0.03</radius></sphere></geometry>
         <surface><friction><ode><mu>0.0</mu><mu2>0.0</mu2></ode></friction></surface>
       </collision>
