@@ -238,3 +238,78 @@ ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX�
 리뷰에서 QR 뒷판의 전면 가림과 초기 처방 QR의 화각 밖 잘림을 발견했습니다. 뒷판을 QR 뒤로 옮기고 처방 QR을 y=1.1 m, 크기 0.45 m로 조정했습니다. 실제 생성 payload의 모듈 수와 카메라의 0.10 m 오프셋을 사용해 네 모서리 화각·모듈당 3px 이상을 검증했습니다. 두 문제 모두 수정 전 테스트 실패와 수정 후 통과를 확인했습니다.
 
 서버 ROS 빌드, 모델 렌더링, 실제 사람 검출 및 전체 항법 실행은 아직 하지 않았습니다. 이 Mac에는 ros2/colcon/gz 명령이 없습니다. 로컬 검증 성공은 서버 성공을 뜻하지 않습니다.
+
+## 서버 Gazebo 사람 탐지 ONNX 검증 — 2026-11-20
+
+기준은 `feature/delivery-flow`의 `ffeec66`이다. Ubuntu 24.04.4, Python 3.12.3, i9-7960X에서 서버 기본 OpenCV 4.6.0과 NumPy 1.26.4를 사용했다. 탐지 대상은 COCO 80개 클래스 중 `person=0`이다.
+
+### 모델 출처와 병원 특화 후보
+
+- Ultralytics YOLO26n과 YOLO11n은 COCO 사전학습 모델이다. [YOLO26n 체크포인트(v8.4.0)](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.pt), [YOLO11n 체크포인트(v8.3.0)](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt), [COCO 클래스 매핑](https://github.com/ultralytics/ultralytics/blob/v8.4.0/ultralytics/cfg/datasets/coco.yaml), [Ultralytics AGPL-3.0 라이선스 안내](https://www.ultralytics.com/license)
+- Wardy M01 v1.0.0은 `best.pt`를 공개했고, 단일 `person` 클래스와 640×640 입력을 명시한다. 학습 설정은 YOLO11n과 로컬 `person_dataset` 경로를 가리킨다. 학습 이미지 출처, 체크포인트의 클래스 번호와 ONNX 출력, 재사용 조건은 확인되지 않았다. 모델 카드 라이선스는 `other`로 표시된다. MedPreceptAI도 `obj.pt`를 공개했으나 학습 데이터와 출력 명세, 구체적인 재사용 조건을 확인할 수 없었다. [Wardy 모델 카드](https://huggingface.co/jjm15955/wardy-m1-person-detector), [Wardy 학습 설정](https://huggingface.co/jjm15955/wardy-m1-person-detector/blob/ef0eeb8138c3f76c90c32e0e9e4d00e69dcc7ce7/training_args.yaml), [MedPreceptAI 모델 카드](https://huggingface.co/waqas69/medpreceptai-models)
+- HIOD는 병원 실내 이미지 4,417장과 `staff`, `patient`, `visitor`, `person` 등을 포함한 56개 라벨을 기술한다. 데이터는 학술 연구용 신청이 필요하며, 안내의 YOLOv6 명령은 공개 기본 가중치나 직접 학습한 가중치를 사용한다. HIOD 학습 체크포인트는 확인하지 못했다. LookDeep 논문은 병원 영상으로 미세조정한 YOLOv4와 `person`, `bed`, `chair`를 설명한다. 공개 저장소의 CC0-1.0 표시는 연구 데이터 저장소에 해당하며 탐지 가중치는 확인하지 못했다. [HIOD](https://github.com/Wangmmstar/Hospital_Scene_Data), [LookDeep 논문](https://www.frontiersin.org/journals/imaging/articles/10.3389/fimag.2025.1547166/full), [LookDeep 데이터 저장소](https://github.com/lookdeep/ai-norms-2024)
+- UB Robotics의 AGPL-3.0 모델은 병원·창고·사무실의 Isaac Sim 렌더로 학습되었다. 640×640 ONNX는 클래스 0 `person_lying_vest`와 클래스 1 `distractor`, opset 17, 출력 `(1, 6, 8400)`이다. 1280×1280 단일 클래스 버전의 출력은 `(1, 5, 33600)`이다. 서 있는 Gazebo 인물을 대상으로 하는 이번 비교에서 제외했다. [UB Robotics 모델 카드](https://huggingface.co/ubr-physical-ai/rescue-target-yolo26n)
+
+### 내보내기와 OpenCV 4.6 호환 처리
+
+서버의 임시 가상환경에서 Python 3.12.3, Ultralytics 8.4.0, PyTorch 2.8.0+cpu, torchvision 0.23.0+cpu, ONNX 1.17.0, onnxslim 0.1.71, NumPy 1.26.4, opencv-python 4.11.0.86을 사용했다. 검증에는 서버 기본 OpenCV 4.6.0을 사용했다. 시스템 패키지 설치나 sudo는 필요하지 않았다.
+
+두 모델 모두 고정 배치 1, FP32, ONNX opset 12로 내보냈다. YOLO26n은 이 버전의 Ultralytics에서 one-to-many 헤드로 내보내고 기존 `detector.py`의 NMS를 사용했다. 원본 내보내기는 두 모델 모두 `readNetFromONNX`가 성공했으나 `forward()`가 `/model.23/Mul_2`의 stride 브로드캐스트에서 `shape_utils.hpp:170` assertion으로 중단됐다. stride의 동일한 값을 4개 좌표 축에 명시적으로 복제한 뒤 ONNX 검증과 OpenCV 4.6 추론이 통과했다. 서버에 배치한 파일을 원본 그래프의 중간 텐서와 비교했을 때 박스 좌표는 정확히 일치했고, 클래스 점수 최대 절대 차이는 모델별로 2.9802322e-08이었다.
+
+아래를 공식 `.pt` 두 파일이 있는 내보내기 환경에서 실행한다. 배포할 파일은 `*-opencv46.onnx`이며, 서버의 `weights/`에 복사할 때 각각 `yolo26n.onnx`, `yolo11n.onnx`를 사용한다.
+
+```bash
+YOLO_AUTOINSTALL=False python - <<'PY'
+from pathlib import Path
+
+import numpy as np
+import onnx
+from onnx import numpy_helper
+from ultralytics import YOLO
+
+for name in ('yolo26n', 'yolo11n'):
+    model = YOLO(f'{name}.pt')
+    head = model.model.model[-1]
+    if head.end2end:
+        del head.one2one_cv2
+        del head.one2one_cv3
+    assert not head.end2end and model.names[0] == 'person'
+    source = Path(model.export(
+        format='onnx', imgsz=640, batch=1, dynamic=False, half=False,
+        simplify=True, opset=12, nms=False, device='cpu',
+    ))
+    graph = onnx.load(source)
+    mul = next(n for n in graph.graph.node if n.name == '/model.23/Mul_2')
+    stride = next(x for x in graph.graph.initializer if x.name == mul.input[1])
+    values = numpy_helper.to_array(stride)
+    assert mul.op_type == 'Mul' and values.shape == (1, 8400)
+    expanded = np.broadcast_to(values, (1, 4, 8400)).copy()
+    stride.CopyFrom(numpy_helper.from_array(expanded, stride.name))
+    onnx.checker.check_model(graph)
+    onnx.save(graph, source.with_stem(f'{name}-opencv46'))
+PY
+```
+
+| 파일 | SHA-256 |
+| --- | --- |
+| 공식 `yolo26n.pt` | `9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef` |
+| 공식 `yolo11n.pt` | `0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1` |
+| 서버 `weights/yolo26n.onnx` | `7fd2001ef647f17ee736aa37522e30e979987d7dd5bf5a4c9beb96690357f631` |
+| 서버 `weights/yolo11n.onnx` | `5aab8b331155270401f6b6bdcc7b9eb6c10ba60fe62eb4e1bd58096addda8c48` |
+
+내보내기 파일의 메타데이터에 생성 시각 등이 포함될 수 있다. 해시는 이번에 검증한 파일의 식별값이다.
+
+### Gazebo RGB 실측
+
+서버에서 이미 실행 중이던 `hospital_small` headless 세션의 `/camera/image`를 읽었다. ROS 센서 QoS로 `camera_optical_frame`의 640×480 BGR 프레임 20장을 시뮬레이션 시간 0.3초 간격으로 저장했다. 출발점 시야에 서 있는 인물 한 명이 보였으며 PNG 20장의 SHA-256은 동일했다. 이 표는 같은 시야에서의 탐지와 지연 측정이다. 탐지 입력에는 카메라 영상만 사용했다.
+
+서버에서 프레임을 재생해 OpenCV DNN 기본 CPU 설정(32 스레드)과 프로젝트 `OnnxPersonDetector`의 기본값(conf 0.4, NMS IoU 0.5)을 적용했다. 첫 출력 확인과 워밍업 4회 후, 이미지 읽기와 ROS 수신을 제외한 `detect()` 전체의 벽시계 시간을 20회 측정했다. 두 모델 모두 입력 `(1, 3, 640, 640)` FP32에서 출력 `(1, 84, 8400)` FP32를 반환했다. 좌표는 원본 영상에서의 `(x1, y1, x2, y2)` 픽셀이다.
+
+| 모델 | 로드 (ms) | 사람 검출 프레임 | 박스 | 점수 | p50 (ms) | p95 (ms) |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| YOLO26n | 64.498 | 20/20 | (124.99514389038086, 80.42608642578125, 237.40985488891602, 462.77557373046875) | 0.9011507034301758 | 105.396 | 112.106 |
+| YOLO11n | 64.417 | 20/20 | (125.48751449584961, 82.09100341796875, 236.5683937072754, 461.44537353515625) | 0.8532415628433228 | 82.391 | 87.055 |
+
+기본 경로는 `weights/yolo26n.onnx`다. YOLO11n을 사용하려면 ROS 및 워크스페이스 환경을 source한 터미널에서 `ros2 launch hospital_bringup delivery_demo.launch.py model_path:=$HOME/Robot_Project/weights/yolo11n.onnx`로 지정한다. 백업 후보는 이 한 시야에서 CPU 지연이 더 낮았다.
+
+이미 주행 환경이 실행 중이어서 로봇 위치를 변경하지 않았다. 대기실 쪽 두 명, 거리·각도·가림 변화, ROS 서비스에서의 외형 등록·재매칭, 전체 배송과 동시 실행 성능, 병원 특화 가중치 비교는 미검증이다.
