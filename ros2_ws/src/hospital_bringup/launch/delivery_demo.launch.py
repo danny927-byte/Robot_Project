@@ -28,7 +28,7 @@ def generate_launch_description():
         DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),
-        DeclareLaunchArgument("nav2_params", default_value=os.path.join(bringup, "config", "nav2_dwb.yaml")),
+        DeclareLaunchArgument("nav2_params", default_value=os.path.join(bringup, "config", "nav2_rpp.yaml")),
 
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(sim, "launch", "hospital.launch.py")),
                                  launch_arguments={"headless": LaunchConfiguration("headless")}.items()),
