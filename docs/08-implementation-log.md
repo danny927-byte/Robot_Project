@@ -264,7 +264,7 @@ ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX�
 
 - 정지·주행 중 pitch 0.000. 출발점 도착 뒤 AMCL (0.59, 1.56), Gazebo 실제 위치 (0.63, 1.55): 차이 약 4 cm.
 - 오차는 도착 직후 AMCL로 잰 값이라 goal checker 허용치(0.15 m, 0.25 rad)를 조금 넘는 값이 있다. 도착 판정 뒤 AMCL 갱신 차이로 보이나 확인하지 않았다.
-- 시험 스크립트(NavigateToPose 순차 전송)는 저장소에 넣지 않았다.
+- 점검 스크립트는 `scripts/sim/`에 있다: `nav_goals.py`(NavigateToPose 목표를 차례로 보내고 결과·시간·오차를 출력, 이 표를 만든 스크립트), `scan_peek.py`(`/scan` 주요 각도 거리), `grab_frame.py`(RGB·depth 한 장씩 PNG 저장). `nav_goals.py`의 목표 좌표는 `hospital_layout.yaml`의 `locations`를 고정값으로 옮긴 것이라 배치를 바꾸면 함께 고친다.
 
 **렌더링 확인**
 
