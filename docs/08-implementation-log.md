@@ -277,3 +277,26 @@ ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX�
 - 사람 이동 시나리오(`scenario:=true`), `delivery_demo.launch.py` 전체 흐름, YOLO 사람 검출(가중치 없음)
 - 반복 시행·DWB와 비교, 경사·턱에서 4점 접지(바퀴 2 + 캐스터 2) 영향
 - `delivery_mission` QR 왕복 테스트 1건 실패(OpenCV 4.6, 140자 payload를 모듈 6 px·여백 없이 만들면 디코딩 실패) 미수정
+
+## 서버 Gazebo 렌더링 영상 QR 읽기 — 2026-11-20
+
+`hospital.launch.py scenario:=false`(render_engine ogre, 640x480 rgb8, 소프트웨어 렌더링)와 Nav2 RPP를 띄우고, `scripts/sim/grab_frame.py`로 저장한 카메라 영상을 `delivery_mission.core.qr.decode_qr`로 읽었다.
+
+| 위치 | 로봇 자세(Gazebo) | 결과 | 영상 속 QR 크기 |
+| --- | --- | --- | --- |
+| 접수(home) | (0.63, 1.55), yaw -0.17 | 처방 QR 디코딩 성공, payload 일치 | 약 152x160 px |
+| 약국(Nav2 목표 (10.6, 7.1, 1.571)) | (10.65, 7.05), yaw 1.39 | 봉투 QR 디코딩 성공, payload 일치 | 약 202x200 px, 영상 왼쪽 아래 가장자리 근처 |
+
+- 접수 영상에는 patient_a(파랑 상의·검정 하의)와 처방 QR이 함께 보였다. 텍스처 좌우 반전은 없었다.
+- 약국 도착 자세가 목표보다 yaw 0.18 rad 덜 돌아 QR이 화면 가장자리에 걸렸지만 읽혔다.
+
+**QR 왕복 테스트 실패 수정**
+
+- 증상: OpenCV 4.6에서 `test_encode_decode_roundtrip`이 실패했다. 140자 처방 payload를 모듈당 6·7 px, 여백 없이 꽉 찬 영상으로 만들면 검출(detect)은 되지만 디코딩이 실패했다. 3·4·5·8·10·12 px과 96자 봉투 payload는 성공했다. 영상 둘레에 흰 여백을 붙이면 모든 크기에서 성공했다.
+- 수정: `decode_qr`가 아무것도 읽지 못하면 흰 여백(짧은 변의 1/10, 최소 16 px)을 붙여 한 번 더 시도한다. QR이 화면 가장자리에 걸린 실제 카메라 영상에도 같은 효과를 기대하지만, 실패 사례를 렌더링 영상으로 재현해 보지는 않았다.
+- 결과: `colcon test` 6개 패키지 61개 테스트 모두 통과(delivery_mission 실패 1건 해소). 위 두 렌더링 영상도 수정 뒤 다시 읽힌다.
+
+**미확인**
+
+- `qr_scanner_node`의 `/delivery/scan_qr` 서비스 경로: 호출 시점에 다른 작업이 Nav2 목표 (3.5, 6.3)을 보내 로봇이 QR 앞을 떠나 있었다(`no_qr`). 로봇이 QR 앞에 있을 때 다시 호출해야 한다.
+- 다른 거리·각도, 사람이 QR을 가리는 경우, 반복 시행
