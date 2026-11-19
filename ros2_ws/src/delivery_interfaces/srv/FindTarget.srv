@@ -1,0 +1,7 @@
+# 저장된 외형과 최신 프레임의 사람들을 비교한다. MATCH일 때만 위치를 계산한다.
+string delivery_id
+string appearance_path
+---
+string decision                # match | hold
+string reason
+TargetObservation observation

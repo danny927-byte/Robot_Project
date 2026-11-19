@@ -1,0 +1,5 @@
+string delivery_id
+string prescription_payload    # 처방 QR JSON (delivery_mission.core.payloads)
+---
+bool accepted
+string reason

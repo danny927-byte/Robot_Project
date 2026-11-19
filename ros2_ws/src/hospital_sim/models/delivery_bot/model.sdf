@@ -1,0 +1,112 @@
+<?xml version="1.0" ?>
+<!--
+  delivery_bot: 최소 차동구동 배송 로봇 (TurtleBot3 대신 저장소 안에서 완결되는 모델).
+  docs/06의 TurtleBot3 Waffle Pi 기반안은 서버에 turtlebot3 패키지가 설치되면 교체 검토한다.
+
+  프레임 (gz_frame_id → ROS frame_id):
+    base_link (지면 위 바퀴축 중심) ─ lidar_link (z 0.25) ─ camera_link (x 0.10, z 1.00)
+    camera_optical_frame = camera_link 에서 rpy(-pi/2, 0, -pi/2)  (x 오른쪽, y 아래, z 앞)
+  위 고정 변환은 launch의 static_transform_publisher가 발행한다(이 SDF와 값이 같아야 함).
+  odom → base_link 는 DiffDrive 플러그인이 /model/delivery_bot/tf 로 발행 → 브리지로 /tf.
+
+  Gazebo 토픽: /cmd_vel, /odom, /model/delivery_bot/tf, /scan,
+               /camera/image, /camera/depth_image, /camera/camera_info
+-->
+<sdf version="1.9">
+  <model name="delivery_bot">
+    <link name="base_link">
+      <pose>0 0 0.06 0 0 0</pose>
+      <inertial>
+        <mass>8.0</mass>
+        <inertia><ixx>0.12</ixx><iyy>0.12</iyy><izz>0.16</izz></inertia>
+      </inertial>
+      <collision name="base_col">
+        <pose>0 0 0.06 0 0 0</pose>
+        <geometry><cylinder><radius>0.2</radius><length>0.12</length></cylinder></geometry>
+      </collision>
+      <visual name="base_vis">
+        <pose>0 0 0.06 0 0 0</pose>
+        <geometry><cylinder><radius>0.2</radius><length>0.12</length></cylinder></geometry>
+        <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+      </visual>
+      <visual name="mast_vis">
+        <pose>0.05 0 0.55 0 0 0</pose>
+        <geometry><box><size>0.04 0.04 0.86</size></box></geometry>
+        <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material>
+      </visual>
+      <collision name="caster_col">
+        <pose>-0.14 0 -0.03 0 0 0</pose>
+        <geometry><sphere><radius>0.03</radius></sphere></geometry>
+        <surface><friction><ode><mu>0.0</mu><mu2>0.0</mu2></ode></friction></surface>
+      </collision>
+
+      <sensor name="lidar" type="gpu_lidar">
+        <pose>0 0 0.19 0 0 0</pose>
+        <topic>scan</topic>
+        <gz_frame_id>lidar_link</gz_frame_id>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan><horizontal><samples>360</samples><resolution>1</resolution>
+            <min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal></scan>
+          <range><min>0.25</min><max>8.0</max><resolution>0.01</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.01</stddev></noise>
+        </lidar>
+      </sensor>
+
+      <sensor name="rgbd_camera" type="rgbd_camera">
+        <pose>0.10 0 0.94 0 0 0</pose>
+        <topic>camera</topic>
+        <gz_frame_id>camera_optical_frame</gz_frame_id>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <camera>
+          <horizontal_fov>1.047</horizontal_fov>
+          <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+          <clip><near>0.1</near><far>10.0</far></clip>
+          <depth_camera><clip><near>0.1</near><far>10.0</far></clip></depth_camera>
+        </camera>
+      </sensor>
+    </link>
+
+    <link name="left_wheel">
+      <pose>0 0.17 0.035 -1.5708 0 0</pose>
+      <inertial><mass>0.5</mass><inertia><ixx>0.0005</ixx><iyy>0.0005</iyy><izz>0.0005</izz></inertia></inertial>
+      <collision name="c"><geometry><cylinder><radius>0.035</radius><length>0.03</length></cylinder></geometry></collision>
+      <visual name="v"><geometry><cylinder><radius>0.035</radius><length>0.03</length></cylinder></geometry>
+        <material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material></visual>
+    </link>
+    <link name="right_wheel">
+      <pose>0 -0.17 0.035 -1.5708 0 0</pose>
+      <inertial><mass>0.5</mass><inertia><ixx>0.0005</ixx><iyy>0.0005</iyy><izz>0.0005</izz></inertia></inertial>
+      <collision name="c"><geometry><cylinder><radius>0.035</radius><length>0.03</length></cylinder></geometry></collision>
+      <visual name="v"><geometry><cylinder><radius>0.035</radius><length>0.03</length></cylinder></geometry>
+        <material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material></visual>
+    </link>
+    <joint name="left_wheel_joint" type="revolute">
+      <parent>base_link</parent><child>left_wheel</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>
+    </joint>
+    <joint name="right_wheel_joint" type="revolute">
+      <parent>base_link</parent><child>right_wheel</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>
+    </joint>
+
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <wheel_separation>0.34</wheel_separation>
+      <wheel_radius>0.035</wheel_radius>
+      <max_linear_acceleration>1.0</max_linear_acceleration>
+      <max_angular_acceleration>2.0</max_angular_acceleration>
+      <topic>cmd_vel</topic>
+      <odom_topic>odom</odom_topic>
+      <tf_topic>/model/delivery_bot/tf</tf_topic>
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_link</child_frame_id>
+      <odom_publish_frequency>30</odom_publish_frequency>
+    </plugin>
+  </model>
+</sdf>

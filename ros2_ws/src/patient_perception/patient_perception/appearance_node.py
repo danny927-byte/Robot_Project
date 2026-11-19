@@ -1,0 +1,232 @@
+"""Appearance registration and re-identification over ROS 2 (thin adapter around core).
+
+Services  /perception/register_appearance (delivery_interfaces/RegisterAppearance)
+          /perception/find_target         (delivery_interfaces/FindTarget)
+Subscribes /camera/image, /camera/depth_image, /camera/camera_info
+Publishes  /perception/debug_image (boxes + scores, original header kept)
+
+* Person boxes come from a pretrained YOLO ONNX model on CPU (``model_path``,
+  weights are not in Git). Without weights the services answer ``no_detector``
+  instead of inventing boxes. Simulator ground-truth poses/IDs are never used.
+* The target is chosen only by comparing stored clothing features
+  (core.matching). Only a MATCH gets a position: depth window -> optical
+  point -> TF to ``target_frame`` at the image stamp. Any failure returns an
+  invalid observation (no fake origin).
+"""
+import math
+import os
+from pathlib import Path
+
+import cv2
+import rclpy
+from ament_index_python.packages import get_package_share_directory
+from cv_bridge import CvBridge
+from geometry_msgs.msg import PointStamped
+from rclpy.duration import Duration
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import CameraInfo, Image
+from tf2_ros import Buffer, TransformException, TransformListener
+import tf2_geometry_msgs  # noqa: F401  (registers PointStamped transforms)
+
+from delivery_interfaces.srv import FindTarget, RegisterAppearance
+from patient_perception.core import (
+    Candidate, extract_appearance, load_appearance, load_config, match_candidates, save_appearance,
+)
+from patient_perception.core.detector import OnnxPersonDetector
+from target_navigation.core.depth import DepthSettings, Intrinsics, depth_to_meters, estimate_person_point, stamps_close
+
+
+class AppearanceNode(Node):
+    def __init__(self):
+        super().__init__("appearance")
+        share = get_package_share_directory("patient_perception")
+        p = self.declare_parameter
+        p("feature_config", os.path.join(share, "config", "appearance_features.yaml"))
+        p("model_path", "weights/yolo26n.onnx")
+        p("detector_input_size", 640)
+        p("detector_conf", 0.4)
+        p("reference_dir", "data/reference")
+        p("target_frame", "map")
+        p("max_image_age_s", 1.0)
+        p("max_rgb_depth_dt_s", 0.05)
+        p("tf_timeout_s", 0.3)
+        p("require_all_parts_at_registration", True)
+
+        self.feature_cfg, self.match_cfg = load_config(self.get_parameter("feature_config").value)
+        self.bridge = CvBridge()
+        self.detector = None
+        model = Path(self.get_parameter("model_path").value)
+        try:
+            self.detector = OnnxPersonDetector(model, self.get_parameter("detector_input_size").value,
+                                               self.get_parameter("detector_conf").value)
+            self.get_logger().info(f"detector loaded: {model}")
+        except (FileNotFoundError, cv2.error) as exc:
+            self.get_logger().error(f"no person detector ({exc}); services will answer no_detector")
+
+        self.rgb = self.depth = self.info = None
+        self.create_subscription(Image, "/camera/image", lambda m: setattr(self, "rgb", m), qos_profile_sensor_data)
+        self.create_subscription(Image, "/camera/depth_image", lambda m: setattr(self, "depth", m),
+                                 qos_profile_sensor_data)
+        self.create_subscription(CameraInfo, "/camera/camera_info", lambda m: setattr(self, "info", m),
+                                 qos_profile_sensor_data)
+        self.debug_pub = self.create_publisher(Image, "/perception/debug_image", 2)
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.create_service(RegisterAppearance, "/perception/register_appearance", self._register)
+        self.create_service(FindTarget, "/perception/find_target", self._find)
+        self._ref_cache = {}
+
+    # ---- helpers ----------------------------------------------------------
+    def _fresh_rgb(self):
+        msg = self.rgb
+        if msg is None:
+            return None, "no_image"
+        age = (self.get_clock().now() - Time.from_msg(msg.header.stamp)).nanoseconds / 1e9
+        if age > self.get_parameter("max_image_age_s").value:
+            return None, f"stale_image:{age:.2f}s"
+        return msg, "ok"
+
+    def _detect(self, msg):
+        image = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+        dets = self.detector.detect(image)
+        return image, dets
+
+    def _publish_debug(self, msg, image, dets, labels):
+        if self.debug_pub.get_subscription_count() == 0:
+            return
+        canvas = image.copy()
+        for det, label in zip(dets, labels):
+            x1, y1, x2, y2 = (int(v) for v in det.bbox)
+            cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 255, 0), 2)
+            cv2.putText(canvas, label, (x1, max(12, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+        out = self.bridge.cv2_to_imgmsg(canvas, encoding="bgr8")
+        out.header = msg.header  # keep original stamp/frame
+        self.debug_pub.publish(out)
+
+    # ---- services ---------------------------------------------------------
+    def _register(self, req, res):
+        res.success = False
+        if self.detector is None:
+            res.reason = "no_detector"
+            return res
+        msg, why = self._fresh_rgb()
+        if msg is None:
+            res.reason = why
+            return res
+        image, dets = self._detect(msg)
+        self._publish_debug(msg, image, dets, [f"person {d.score:.2f}" for d in dets])
+        if not dets:
+            res.reason = "no_person"
+            return res
+        if len(dets) > 1:
+            res.reason = f"multiple_people:{len(dets)}"  # registration area must show one patient
+            return res
+        app = extract_appearance(image, dets[0].bbox, self.feature_cfg)
+        need_all = self.get_parameter("require_all_parts_at_registration").value
+        if not app.valid or (need_all and len(app.valid_parts()) < 2):
+            res.reason = "invalid_appearance:" + ",".join(f"{k}={v.reason}" for k, v in app.parts.items())
+            return res
+        folder = Path(self.get_parameter("reference_dir").value) / req.delivery_id
+        path = save_appearance(app, folder / "appearance.json")
+        cv2.imwrite(str(folder / "reference.png"), image)
+        self._ref_cache[str(path)] = app
+        res.success, res.reason = True, "ok"
+        res.appearance_path, res.feature_version = str(path), app.config_version
+        self.get_logger().info(f"registered {req.delivery_id}: parts={app.valid_parts()} -> {path}")
+        return res
+
+    def _find(self, req, res):
+        res.decision, res.observation.valid = "hold", False
+        if self.detector is None:
+            res.reason = res.observation.reason = "no_detector"
+            return res
+        msg, why = self._fresh_rgb()
+        if msg is None:
+            res.reason = res.observation.reason = why
+            return res
+        try:
+            ref = self._ref_cache.get(req.appearance_path) or load_appearance(req.appearance_path)
+        except (OSError, ValueError, KeyError) as exc:
+            res.reason = res.observation.reason = f"reference_unavailable:{exc}"
+            return res
+        self._ref_cache[req.appearance_path] = ref
+        image, dets = self._detect(msg)
+        stamp_ns = Time.from_msg(msg.header.stamp).nanoseconds
+        candidates = [
+            Candidate(f"{stamp_ns}-{i}", extract_appearance(image, d.bbox, self.feature_cfg), d.bbox,
+                      msg.header.frame_id, stamp_ns, d.score)
+            for i, d in enumerate(dets)
+        ]
+        result = match_candidates(ref, candidates, self.match_cfg)
+        scores = {c.observation_id: cmp.score for c, cmp in result.ranked}
+        self._publish_debug(msg, image, dets, [
+            f"{(scores.get(c.observation_id) or float('nan')):.2f}" for c in candidates])
+        res.decision, res.reason = result.decision, result.reason
+        obs = res.observation
+        obs.match_score = float(result.best_score) if result.best_score is not None else float("nan")
+        obs.match_margin = float(result.margin) if result.margin is not None else float("nan")
+        self.get_logger().info(f"find {req.delivery_id}: {result.decision} {result.reason} "
+                               f"best={obs.match_score:.3f} margin={obs.match_margin:.3f} n={len(dets)}")
+        if result.decision != "match":
+            obs.reason = result.reason
+            return res
+        obs.observation_id = result.best.observation_id
+        self._locate(msg, result.best.bbox, obs)
+        return res
+
+    def _locate(self, rgb_msg, bbox, obs):
+        depth_msg, info = self.depth, self.info
+        if depth_msg is None or info is None:
+            obs.reason = "no_depth_or_camera_info"
+            return
+        if not stamps_close(Time.from_msg(rgb_msg.header.stamp).nanoseconds,
+                            Time.from_msg(depth_msg.header.stamp).nanoseconds,
+                            self.get_parameter("max_rgb_depth_dt_s").value):
+            obs.reason = "rgb_depth_not_synchronized"
+            return
+        try:
+            depth = depth_to_meters(self.bridge.imgmsg_to_cv2(depth_msg, desired_encoding="passthrough"),
+                                    depth_msg.encoding)
+        except ValueError as exc:
+            obs.reason = f"depth_encoding:{exc}"
+            return
+        k = Intrinsics.from_k(info.width, info.height, info.k)
+        est = estimate_person_point(depth, bbox, k, DepthSettings(), rgb_size=(rgb_msg.width, rgb_msg.height))
+        obs.depth_samples = est.samples
+        if not est.valid:
+            obs.reason = est.reason
+            return
+        pt = PointStamped()
+        pt.header = depth_msg.header  # optical frame at the depth stamp
+        pt.point.x, pt.point.y, pt.point.z = est.point_optical
+        try:
+            out = self.tf_buffer.transform(pt, self.get_parameter("target_frame").value,
+                                           timeout=Duration(seconds=self.get_parameter("tf_timeout_s").value))
+        except TransformException as exc:
+            obs.reason = f"tf_unavailable:{exc}"
+            return
+        obs.header = out.header
+        obs.position = out.point
+        obs.depth_m = float(est.depth_m)
+        if not all(math.isfinite(v) for v in (out.point.x, out.point.y)):
+            obs.reason = "non_finite_position"
+            return
+        obs.valid, obs.reason = True, "ok"
+
+
+def main():
+    rclpy.init()
+    node = AppearanceNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,53 @@
+"""Full delivery demo: world + robot + Nav2 + QR/pharmacy/perception/approach/mission nodes.
+
+    ros2 launch hospital_bringup delivery_demo.launch.py model_path:=$PWD/weights/yolo26n.onnx
+    ros2 service call /delivery/start std_srvs/srv/Trigger
+    ros2 topic echo /delivery/status
+
+Runtime data (DB, reference images) go to ``data_dir`` (default ./data, Git-ignored
+subfolders runtime/ and reference/). Run from the repository root.
+"""
+import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    sim = get_package_share_directory("hospital_sim")
+    bringup = get_package_share_directory("hospital_bringup")
+    layout = os.path.join(sim, "config", "hospital_layout.yaml")
+    data_dir = LaunchConfiguration("data_dir")
+    sim_time = {"use_sim_time": True}
+
+    return LaunchDescription([
+        DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
+        DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
+        DeclareLaunchArgument("headless", default_value="true"),
+        DeclareLaunchArgument("nav2_params", default_value=os.path.join(bringup, "config", "nav2_rpp.yaml")),
+
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(sim, "launch", "hospital.launch.py")),
+                                 launch_arguments={"headless": LaunchConfiguration("headless")}.items()),
+        # Give Gazebo time to start and the robot to spawn before localisation starts.
+        TimerAction(period=8.0, actions=[
+            IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "nav2.launch.py")),
+                                     launch_arguments={"params": LaunchConfiguration("nav2_params")}.items()),
+        ]),
+
+        Node(package="delivery_mission", executable="qr_scanner_node", name="qr_scanner", output="screen",
+             parameters=[sim_time]),
+        Node(package="delivery_mission", executable="pharmacy_node", name="virtual_pharmacy", output="screen",
+             parameters=[sim_time, {"prep_time_s": 20.0}]),
+        Node(package="patient_perception", executable="appearance_node", name="appearance", output="screen",
+             parameters=[sim_time, {"model_path": LaunchConfiguration("model_path"),
+                                    "reference_dir": PathJoinSubstitution([data_dir, "reference"])}]),
+        Node(package="target_navigation", executable="approach_planner_node", name="approach_planner",
+             output="screen", parameters=[sim_time]),
+        Node(package="delivery_mission", executable="mission_node", name="delivery_mission", output="screen",
+             parameters=[sim_time, {"layout_file": layout,
+                                    "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"])}]),
+    ])

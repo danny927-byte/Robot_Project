@@ -18,5 +18,7 @@ setup(
     description="Clothing appearance features for patient re-identification (ROS-independent core).",
     license="TODO",
     tests_require=["pytest"],
-    entry_points={"console_scripts": []},
+    entry_points={"console_scripts": [
+        "appearance_node = patient_perception.appearance_node:main",
+    ]},
 )

@@ -1,0 +1,3 @@
+string delivery_id
+---
+string status                  # preparing, ready, loaded, cancelled, unknown

@@ -1,0 +1,71 @@
+# Metres/radians. Public furniture envelopes also generate the static map.
+# AWS Collada: centimetres; uniform scale 0.3 gives 2.10 x 1.45 x 0.91 m.
+world_name: hospital_small
+size: [12.0, 10.0]
+wall_thickness: 0.1
+wall_height: 2.2
+map_resolution: 0.05
+walls:
+- [0.0, 5.0, 2.5, 5.0]
+- [4.0, 5.0, 7.5, 5.0]
+- [7.5, 5.0, 7.5, 10.0]
+- [7.5, 5.0, 9.0, 5.0]
+- [10.5, 5.0, 12.0, 5.0]
+- [4.0, 3.0, 12.0, 3.0]
+- [4.0, 0.0, 4.0, 3.0]
+furniture:
+  pharmacy_counter: [9.4, 8.0, 11.8, 9.6, 0.93]
+  waiting_chair_0: [1.19, 9.27, 1.81, 9.9, 0.83]
+  waiting_chair_1: [3.19, 9.27, 3.81, 9.9, 0.83]
+  waiting_chair_2: [5.19, 9.27, 5.81, 9.9, 0.83]
+people:
+  patient_a:
+    pose: [3.5, 1.7, 3.1416]
+    upper: [0.1, 0.25, 0.85]
+    lower: [0.05, 0.05, 0.05]
+    seat: [5.5, 9.0, -1.5708]
+    asset: patient_blue_black
+  patient_b:
+    pose: [1.5, 9.0, -1.5708]
+    upper: [0.85, 0.1, 0.1]
+    lower: [0.05, 0.05, 0.05]
+    asset: patient_red_black
+  patient_c:
+    pose: [3.5, 9.0, -1.5708]
+    upper: [0.1, 0.25, 0.85]
+    lower: [0.85, 0.85, 0.8]
+    asset: patient_blue_light
+qr_boards:
+  qr_prescription:
+    pose: [2.0, 1.1, 1.0, 3.1416]
+    size: 0.45
+    payload_file: data/examples/prescription.json
+  qr_bag:
+    pose: [10.6, 7.98, 0.85, -1.5708]
+    size: 0.35
+    payload: {kind: bag, package_id: MOCK-PK-001, prescription_id: MOCK-RX-001, simulation_only: true}
+locations:
+  home: [0.5, 1.5, 0.0]
+  pharmacy: [10.6, 7.1, 1.5708]
+  waiting_room: [3.25, 4.0, 1.5708]
+  obs_1: [2.5, 6.0, 1.5708]
+  obs_2: [4.5, 6.0, 1.5708]
+  obs_3: [3.5, 5.8, 1.5708]
+robot_spawn: [0.5, 1.5, 0.0]
+public_furniture:
+  pharmacy_counter:
+    uri: model://aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_visual.dae
+    mesh_pose: [10.6, 8.02, 0.01, 0, 0, 0]
+    scale: [0.3, 0.3, 0.3]
+  waiting_chair_0:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [1.5, 9.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]
+  waiting_chair_1:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [3.5, 9.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]
+  waiting_chair_2:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [5.5, 9.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]

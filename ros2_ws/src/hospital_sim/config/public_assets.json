@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "target": {
+    "ros": "jazzy",
+    "gazebo_sim": "8.15 (Harmonic)",
+    "render_engine": "ogre",
+    "sdf": "1.9"
+  },
+  "assets": [
+    {
+      "id": "MaleVisitorOnPhone",
+      "author": "OpenRobotics",
+      "revision": "2",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://app.gazebosim.org/OpenRobotics/fuel/models/MaleVisitorOnPhone",
+      "archive": {
+        "url": "https://fuel.gazebosim.org/1.0/OpenRobotics/models/MaleVisitorOnPhone/2/MaleVisitorOnPhone.zip",
+        "sha256": "b9d7538433569ddb9e62f21034490ff933a1db6d81a7895fff1a8a7d40742d22"
+      },
+      "modifications": "Static wrappers; human garment face materials varied by height; original skin/phone textures retained."
+    },
+    {
+      "id": "Chair",
+      "author": "OpenRobotics",
+      "revision": "3",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://app.gazebosim.org/OpenRobotics/fuel/models/Chair",
+      "archive": {
+        "url": "https://fuel.gazebosim.org/1.0/OpenRobotics/models/Chair/3/Chair.zip",
+        "sha256": "5bcf90f8177efdd373cf8099209372e6c13179113320db0a24c6f5f573a11e33"
+      },
+      "modifications": "Static chair with original OBJ/MTL texture."
+    },
+    {
+      "id": "aws_robomaker_hospital_nursesstation_01",
+      "author": "Amazon.com, Inc. or its affiliates",
+      "revision": "39969a9d250135835cf13b480865647d1a87b6f4",
+      "license": "See preserved AWS LICENSE and NOTICE",
+      "source_url": "https://github.com/aws-robotics/aws-robomaker-hospital-world/tree/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01",
+      "files": [
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_collision.dae",
+          "sha256": "b0506c0958cc308caef525f62570260723efe66aea9cfbbed711e6265352a7c1",
+          "path": "meshes/aws_robomaker_hospital_nursesstation_01_collision.dae"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_low.dae",
+          "sha256": "89f9a542aede647581f66d9eaf9a1f661e488004c2df9f74dddd3d156815184f",
+          "path": "meshes/aws_robomaker_hospital_nursesstation_01_low.dae"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_low.png",
+          "sha256": "1587d61e666bddcef3f2cad1a073211ab7d6ea747981d60d994577d870ff365e",
+          "path": "meshes/aws_robomaker_hospital_nursesstation_01_low.png"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_low_normal.png",
+          "sha256": "0197f30e872cefd6a92bfa4fd42e086652ae4b536dbdda8f4215bc96af28dff3",
+          "path": "meshes/aws_robomaker_hospital_nursesstation_01_low_normal.png"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_visual.dae",
+          "sha256": "d3d806a3ea3d679b6f93fb1f08eb8992cdbc76e80d17895a37339c8e7f9d94f7",
+          "path": "meshes/aws_robomaker_hospital_nursesstation_01_visual.dae"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_visual.png",
+          "sha256": "1d28e4b8b7f6a81a0cb49b591756676dbc24ef2504ce54b6d6c9b4da75cf143d",
+          "path": "meshes/aws_robomaker_hospital_nursesstation_01_visual.png"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_visual_normal.png",
+          "sha256": "1575d31af43f5db2fa9002ff2898a97e1d512d713fe7f38ab5458806d02ceb5f",
+          "path": "meshes/aws_robomaker_hospital_nursesstation_01_visual_normal.png"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/model.config",
+          "sha256": "aee34781c373ca67d011debb33aa77ab68c1e695e4b1b30814d58e1dc686f4c1",
+          "path": "model.config"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_nursesstation_01/model.sdf",
+          "sha256": "5f244b8701bf807cfb174405dc39588664574052a7f11ffc010be64cd1e7889a",
+          "path": "model.sdf"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/LICENSE",
+          "sha256": "ddf9b5d9dd2fded18653e0ca4c5934008d4faea1161d754493b54a23c25eac14",
+          "path": "LICENSE"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/NOTICE",
+          "sha256": "d4290ed64c2edd0fce1d84e3f9dfb2881240fe534def76b8cd29ed6af683e287",
+          "path": "NOTICE"
+        }
+      ],
+      "modifications": "Unmodified Collada mesh and texture; world applies scale and pose; simplified world collision."
+    },
+    {
+      "id": "aws_robomaker_hospital_hospitalsign_01",
+      "author": "Amazon.com, Inc. or its affiliates",
+      "revision": "39969a9d250135835cf13b480865647d1a87b6f4",
+      "license": "See preserved AWS LICENSE and NOTICE",
+      "source_url": "https://github.com/aws-robotics/aws-robomaker-hospital-world/tree/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_hospitalsign_01",
+      "files": [
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_hospitalsign_01/meshes/aws_robomaker_hospital_hospitalsign_01.png",
+          "sha256": "1ac0b13282fe602e4d77b2bd11effb7cc2df86de1579890f2ddd3b5ba06c0940",
+          "path": "meshes/aws_robomaker_hospital_hospitalsign_01.png"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_hospitalsign_01/meshes/aws_robomaker_hospital_hospitalsign_01_collision.dae",
+          "sha256": "87dae7ec01f0536aaecc861f9b5ea1a01db4ec9b78f163895e322989ad60644f",
+          "path": "meshes/aws_robomaker_hospital_hospitalsign_01_collision.dae"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_hospitalsign_01/meshes/aws_robomaker_hospital_hospitalsign_01_normal.png",
+          "sha256": "ca43b6d66ff80df1326284c9a08af458bdff61dbc7dcf13580bb88e2a4a8621d",
+          "path": "meshes/aws_robomaker_hospital_hospitalsign_01_normal.png"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_hospitalsign_01/meshes/aws_robomaker_hospital_hospitalsign_01_visual.dae",
+          "sha256": "590744fb4de119b11f3ef22935f2d464937030f1a45b995dabdc63908d2ca84c",
+          "path": "meshes/aws_robomaker_hospital_hospitalsign_01_visual.dae"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_hospitalsign_01/model.config",
+          "sha256": "3436a1c801b89584174b6ba0691d5dbfbc56db2d529aab649ad2ed3c8800b10a",
+          "path": "model.config"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/models/aws_robomaker_hospital_hospitalsign_01/model.sdf",
+          "sha256": "bca8b4fc40d07be26973f66c10bf6473458fea746cda01baa6bd27ea4b455a38",
+          "path": "model.sdf"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/LICENSE",
+          "sha256": "ddf9b5d9dd2fded18653e0ca4c5934008d4faea1161d754493b54a23c25eac14",
+          "path": "LICENSE"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/aws-robotics/aws-robomaker-hospital-world/39969a9d250135835cf13b480865647d1a87b6f4/NOTICE",
+          "sha256": "d4290ed64c2edd0fce1d84e3f9dfb2881240fe534def76b8cd29ed6af683e287",
+          "path": "NOTICE"
+        }
+      ],
+      "modifications": "Unmodified Collada mesh and texture; world applies scale and pose; simplified world collision."
+    }
+  ]
+}

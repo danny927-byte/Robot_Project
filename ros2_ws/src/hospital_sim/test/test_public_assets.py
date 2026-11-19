@@ -1,0 +1,96 @@
+"""Asset integrity, safe extraction and garment material regression tests (no ROS)."""
+import hashlib
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+import zipfile
+import shutil
+import xml.etree.ElementTree as ET
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import prepare_assets as pa
+
+
+class PublicAssetTests(unittest.TestCase):
+    def test_corrupt_cache_rejected_offline(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d)
+            expected = hashlib.sha256(b'expected').hexdigest()
+            (cache / expected).write_bytes(b'corrupt')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                pa.fetch({'url': 'https://example.invalid/model', 'sha256': expected}, cache, True)
+
+    def test_offline_valid_cache_needs_no_network(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d)
+            digest = hashlib.sha256(b'valid').hexdigest()
+            (cache / digest).write_bytes(b'valid')
+            self.assertEqual(pa.fetch({'url': 'https://example.invalid/model', 'sha256': digest}, cache, True), b'valid')
+
+    def test_archive_traversal_and_symlinks_rejected(self):
+        for name, mode in [('../escape', 0), ('/absolute', 0), ('link', 0o120777 << 16)]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, 'w') as z:
+                    info = zipfile.ZipInfo(name)
+                    info.external_attr = mode
+                    z.writestr(info, 'data')
+                with self.assertRaises(ValueError):
+                    pa.unpack(buf.getvalue(), Path(d))
+                self.assertFalse((Path(d) / 'escape').exists())
+
+    def test_garments_preserve_original_skin_and_phone(self):
+        obj = 'v 0 0 0.5\nv 0.1 0 0.5\nv 0 0.1 0.5\nv 0 0 1.15\nv 0.1 0 1.15\nv 0 0.1 1.15\nv 0 0 1.65\nusemtl MaleVisitor\nf 1 2 3\nf 4 5 6\nf 4 6 7\nusemtl Phone\nf 4 5 6\n'
+        changed = pa.garments(obj)
+        self.assertIn('usemtl clothing_lower\nf 1 2 3', changed)
+        self.assertIn('usemtl clothing_upper\nf 4 5 6', changed)
+        self.assertIn('usemtl MaleVisitor\nf 4 6 7', changed)
+        self.assertTrue(changed.endswith('usemtl Phone\nf 4 5 6\n'))
+
+    def test_failed_preparation_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            output = root / 'models'
+            output.mkdir()
+            (output / 'sentinel').write_text('previous successful preparation')
+            manifest = {'schema_version': 1, 'assets': [{'id': 'model', 'archive': {
+                'url': 'https://example.invalid/model', 'sha256': '0' * 64}}]}
+            with self.assertRaises(FileNotFoundError):
+                pa.prepare(manifest, root / 'cache', output, True)
+            self.assertEqual((output / 'sentinel').read_text(), 'previous successful preparation')
+
+    def test_prepared_resources_resolve_after_relocation(self):
+        pkg = Path(__file__).resolve().parents[1]
+        if not (pkg / 'models/public_assets/READY.json').exists():
+            self.skipTest('run prepare_assets.py first for real asset relocation verification')
+        with tempfile.TemporaryDirectory() as d:
+            installed = Path(d) / 'share/hospital_sim'
+            shutil.copytree(pkg / 'models', installed / 'models')
+            shutil.copytree(pkg / 'worlds', installed / 'worlds')
+            paths = [installed / 'models', installed / 'models/public_assets']
+            for sdf in installed.rglob('*.sdf'):
+                for uri in ET.parse(sdf).iter('uri'):
+                    if uri.text.startswith('model://'):
+                        rel = uri.text[len('model://'):]
+                        self.assertTrue(any((base / rel).exists() for base in paths), f'{sdf}: {uri.text}')
+            for obj in installed.rglob('*.obj'):
+                for line in obj.read_text().splitlines():
+                    if line.startswith('mtllib '):
+                        self.assertTrue((obj.parent / line.split(maxsplit=1)[1]).exists(), str(obj))
+            for mtl in installed.rglob('*.mtl'):
+                for line in mtl.read_text().splitlines():
+                    if line.startswith('map_Kd '):
+                        self.assertTrue((mtl.parent / line.split(maxsplit=1)[1]).exists(), str(mtl))
+            ns = {'c': 'http://www.collada.org/2005/11/COLLADASchema'}
+            for dae in installed.rglob('*.dae'):
+                for image in ET.parse(dae).findall('.//c:library_images/c:image/c:init_from', ns):
+                    self.assertTrue((dae.parent / image.text).exists(), str(dae))
+
+    def test_missing_cache_fails_with_preparation_message(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(FileNotFoundError, 'offline'):
+                pa.fetch({'url': 'https://example.invalid/model', 'sha256': '0' * 64}, Path(d), True)
+
+if __name__ == '__main__':
+    unittest.main()

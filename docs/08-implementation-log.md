@@ -141,9 +141,100 @@ DISPLAY=:0 bash scripts/measure_camera_test.sh camera_test_low.sdf
 - SDF 경고: `<gz_frame_id>`가 sensor 하위 요소로 정의되지 않았다는 경고가 나오지만 frame_id는 `camera_link`로 나왔다.
 - 광학 좌표계·TF는 아직 없다(로봇을 넣을 때 정리).
 
+## 단계 D: ROS 독립 배송·접근·탐지 core — 2026-11-17
+
+**환경**: Claude Code 클라우드 컨테이너(Ubuntu 24.04, Python 3.13.18, 저장소 밖 venv에 opencv-python-headless 5.0.0, NumPy 2.5.5, PyYAML 6.0.3). Mac 대신 ROS 없이 검증하는 용도. 서버의 Python 3.12·apt OpenCV 조합과 다르다.
+
+**변경 파일**
+
+- `delivery_mission/delivery_mission/core/`: `payloads.py`(처방·봉투 QR JSON, `simulation_only` 필수, ID 형식·수량 검사), `qr.py`(OpenCV QRCodeEncoder/Detector, pyzbar 불필요), `store.py`(SQLite: `delivery_id`로 처방·봉투·참조 외형 경로·특징 version 연결, 상태 이벤트 로그, 진행 중·완료 처방의 중복 등록 거부), `pharmacy.py`(준비 시간 타이머, 봉투 QR의 package/prescription 대조 후 적재), `mission.py`(상태 머신. 명령을 반환하고 결과를 이벤트로 받음)
+- `target_navigation/target_navigation/core/`: `depth.py`(32FC1/16UC1 → m, 몸통 창의 유효 depth 30% 분위수, 광학 좌표 역투영, RGB·depth 시각 차·관측 신선도), `approach.py`(occupancy grid에서 반경 1 m 정차 후보, footprint 원판·선시 검사, 로봇 쪽 우선, 사람을 향한 yaw)
+- `patient_perception/patient_perception/core/detector.py`: letterbox/역변환, YOLOv8·11 출력(NMS)과 end-to-end(YOLO26) 출력 해석, OpenCV DNN 기반 ONNX 탐지기 클래스
+- 테스트: `delivery_mission/test/test_delivery_core.py`(20), `test_node_wiring.py`(1), `target_navigation/test/test_target_core.py`(12), `patient_perception/test/test_detector.py`(5)
+
+**직접 구현 / 가져온 것**: 전부 이 저장소에서 새로 작성. OpenCV(`QRCodeEncoder`, `QRCodeDetector`, `dnn.NMSBoxes`, `dnn.readNetFromONNX`), SQLite, NumPy를 사용.
+
+**상태 머신 규칙**: 이동 목표는 하나만 활성(새 목표 전 취소, 태그가 다른 결과는 무시). MATCH라도 위치가 무효면 접근하지 않고 재관찰. HOLD는 같은 지점에서 1회 더 관찰 후 다음 관찰 지점, 전 지점·라운드 소진 시 `target_not_found`로 실패. 봉투 불일치는 재시도 없이 실패. 준비 timeout·약국 거절·취소 시 준비 취소와 귀환. 도착 후 재매칭(verify)을 통과해야 가상 인계.
+
+**실행 명령과 결과**
+
+```text
+cd ros2_ws/src/<pkg> && python3 -m unittest discover -s test
+patient_perception  Ran 28 tests — OK   (기존 23 + detector 5)
+delivery_mission    Ran 21 tests — OK
+target_navigation   Ran 12 tests — OK
+```
+
+- 변이 검사(규칙을 지운 뒤 테스트 실패 확인): 오래된 이동 결과 무시, 위치 없는 MATCH 접근 금지, 봉투 불일치 재시도 금지, 처방 중복 허용, 선시 검사 제거, 몸통 창 대신 박스 전체 평균 depth → 6개 모두 테스트 실패로 검출. 선시 검사는 처음에 검출되지 않아 테스트를 보강함.
+- 개발 중 발견해 고친 결함: costmap에서는 사람 자체가 장애물이라 사람 중심에서 시작하는 선시 검사가 모든 후보를 막음 → `person_clearance`(기본 0.5 m) 안쪽은 선시 검사에서 제외, 테스트 추가.
+- **모두 합성 데이터 결과**: QR은 생성 영상·합성 프레임 디코딩, depth·costmap은 합성 배열. Gazebo 렌더링 영상의 QR 디코딩, 실제 YOLO 가중치 출력 형식은 확인하지 않았다.
+
+## 단계 E: 월드·ROS 노드·launch·Nav2 연결 — 2026-11-17
+
+**상태: 작성·정적 검사만. `colcon build`, Gazebo, Nav2, 노드 실행 모두 미실행.** 이 환경에 ROS 2가 없다(`packages.ros.org`는 이 세션 프록시에서 HTTPS 인증서 문제로 설치 불가).
+
+**변경 파일**
+
+- `delivery_interfaces/` 신규: msg 2개, srv 9개 (위 `ros2_ws/src/README.md` 표)
+- `hospital_sim/`: `config/hospital_layout.yaml`(배치 단일 원본), `scripts/generate_world.py` → `worlds/hospital_small.sdf`, `maps/hospital_small.{pgm,yaml}`, `models/qr_{prescription,bag}/`(QR 텍스처), `models/delivery_bot/model.sdf`(차동구동, gpu_lidar 360°, RGB-D 640x480 10Hz 높이 1 m), `config/hospital_bridge.yaml`, `launch/hospital.launch.py`, `scripts/scenario_node.py`, `test/test_layout.py`(5)
+- `delivery_mission/`: `qr_scanner_node.py`, `pharmacy_node.py`, `mission_node.py`
+- `patient_perception/patient_perception/appearance_node.py`, `target_navigation/target_navigation/approach_planner_node.py`
+- `hospital_bringup/` 신규: `config/nav2_dwb.yaml`, `launch/nav2.launch.py`, `launch/delivery_demo.launch.py`
+
+**설계 결정**
+
+- 로봇: TurtleBot3 패키지 대신 저장소 안의 최소 `delivery_bot`. 서버에 turtlebot3 설치 여부가 미확인이라 의존을 줄였다. 계획서의 Waffle Pi 기반안은 서버 확인 후 교체 검토.
+- 사람: 상자·구로 만든 정지 마네킹(상의/하의 색). **YOLO가 이 마네킹을 사람으로 검출하는지 미확인**이며 가장 큰 위험. 안 되면 Gazebo Fuel의 사람 모델이나 Actor로 바꾼다.
+- 시나리오: 접수 지점(로봇 home)에서 patient_a를 등록하면, 로봇이 약국으로 떠날 때 `scenario_node`가 Gazebo `set_pose`로 patient_a를 대기실 자리로 옮긴다(환자가 이동했다고 가정). 인지·미션 노드는 이 이름·좌표를 받지 않는다.
+- 대기실 배치: B(빨강/검정), C(파랑/밝은 하의), A(파랑/검정). 관찰 지점 obs_1에서는 B·C만 보이므로 상의만 같은 C를 고르지 않아야 한다(합성 점수 기준 상의+하의 0.399 < `min_score` 0.6 → HOLD 예상, 실측 아님).
+- Nav2: 필요한 노드만 직접 실행(map_server, amcl, planner/controller/behavior/bt_navigator), DWB. MPPI 비교용 설정은 아직 없음.
+- 지도: 사람 없이 벽·가구만 그린 정적 지도(배치에서 생성). 사람은 라이다로 costmap에 들어간다.
+- 시야 계산: 카메라 1 m 높이·VFOV 46.8°에서 키 1.7 m 마네킹 전신은 2.4 m 이상 떨어져야 보인다 → 접수 거리를 3.0 m로 조정(처음 1.8 m 배치는 하체가 잘려 하의 특징이 무효가 됨).
+
+**실행한 검증**
+
+```text
+hospital_sim/test/test_layout.py  Ran 5 tests — OK
+  - 커밋된 월드·지도가 배치에서 다시 생성한 결과와 동일
+  - 모든 이름 있는 위치가 로봇 반경 0.22 m로 주행 가능하고 home에서 연결됨(BFS)
+  - 접수 지점에서 patient_a 전신이 화각 안, 처방 QR이 모듈당 ≥3 px
+  - 모든 대기 좌석이 어떤 관찰 지점의 화각 안에 들어옴
+  - QR 텍스처 PNG가 디코딩되어 payload와 일치
+test_node_wiring.py: 상태 머신 명령 11종 ↔ mission_node `_do_*` 처리기 일치 (AST)
+py_compile 전체, pyflakes(의도적 import 1건 외 경고 없음), package.xml·SDF XML 파싱, YAML 파싱 OK
+```
+
+**미실행·미확인 (서버에서 확인 필요)**
+
+| 항목 | 상태 |
+| --- | --- |
+| `colcon build` (rosidl 생성 포함), `colcon test` | 미실행 |
+| Gazebo에서 월드·로봇 로드, QR 판 텍스처 방향(좌우 반전 시 디코딩 실패 가능) | 미실행 |
+| 마네킹에 대한 YOLO person 검출, YOLO26n/YOLO11n ONNX 내보내기와 출력 형식 | 미확인 |
+| 렌더링 영상에서 처방·봉투 QR 디코딩 | 미확인 |
+| cv_bridge와 NumPy 버전 호환 | 미확인 |
+| AMCL 초기 위치·지도 정합, Nav2 파라미터(Jazzy 키 이름 포함) | 미실행 |
+| depth 단위(32FC1 예상)·RGB/depth 시각 차, optical frame TF 방향 | 미확인 |
+| 소프트웨어 렌더링에서 카메라+라이다 동시 실행 시 Hz·RTF | 미측정 (C-1 측정 먼저) |
+| 전체 시나리오 1회 성공, 실패 경로 시연 | 미실행 |
+
 ## 다음 단계
 
-1. 서버 접속 정보 확보 → `check_linux_server.sh` 결과 기록 → ROS/Gazebo 조합 확정 (단계 A 완료 조건 중 서버 부분).
-2. 서버에서 `colcon build --packages-select patient_perception`와 `colcon test`로 core 이식 확인.
-3. 단계 C: 빈 월드 + TurtleBot3 + RGB-D, 사람 1명에서 YOLO26n CPU 지연과 RGB/Depth 정렬 측정.
-4. 서버 없이 가능한 작업: Gazebo가 아닌 공개 사람 사진 몇 장으로 YOLO26n(CPU) → core 연결 스크립트를 Mac에서 먼저 시험(가중치는 Git 제외).
+1. 서버에서 단계 C-1 측정(`scripts/measure_camera_test.sh`) → 카메라 해상도·주기 확정.
+2. 서버에서 `colcon build --symlink-install`, 오류 수정. `colcon test`로 core 테스트 재실행.
+3. YOLO26n(실패 시 YOLO11n) ONNX 내보내기 → `weights/`, 출처·버전 기록. `hospital.launch.py`만 띄워 `/perception/debug_image`로 마네킹 검출 확인. 안 되면 사람 모델 교체.
+4. `nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.
+5. `delivery_demo.launch.py` 전체 흐름 1회, 이어서 봉투 불일치·대상 미발견 실패 경로 시연.
+6. MPPI 설정(`nav2_mppi.yaml`)과 실험 실행기(`experiment_runner`)는 위가 동작한 뒤 추가.
+
+## 공개 자산 소형 병원 적용 — 2026-11-18
+
+배송 브랜치 `0a244ef`에 main의 카메라 실측 수정과 cleanup 수정 `303a40d`를 통합한 별도 작업입니다. AWS 원본 커밋과 Fuel 버전을 고정했고 준비 도구가 SHA-256을 검증합니다. 사람 3명과 의자, 약국 카운터·병원 표지에 공개 메시를 연결하고 지도 충돌 영역을 갱신했습니다. 출처·수정 사항은 `assets/README.md`에 기록했습니다.
+
+ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX와 `DISPLAY`/소프트웨어 렌더링 조건을 유지합니다. Python 준비 도구는 3.12 지원 표준 문법과 curl을 사용합니다. Mac 검증 환경은 Python 3.13, OpenCV 4.12.0.88, NumPy 2.2.6, PyYAML 6.0.3(임시 venv)입니다. 이는 서버 apt 환경 검증을 대체하지 않습니다.
+
+로컬 검증: patient_perception 28개, delivery_mission 21개, target_navigation 12개, hospital_sim 14개(총 75개) 통과. 실제 준비 자산을 임시 설치 경로로 복사한 URI·OBJ/MTL·Collada 텍스처 검사, 오프라인 재준비, 해시 불일치/위험 ZIP 경로 거부와 기존 출력 보존을 확인했습니다. Python 3.12 문법 파싱, SDF/package XML·YAML 파싱, check_local.sh도 통과했습니다.
+
+리뷰에서 QR 뒷판의 전면 가림과 초기 처방 QR의 화각 밖 잘림을 발견했습니다. 뒷판을 QR 뒤로 옮기고 처방 QR을 y=1.1 m, 크기 0.45 m로 조정했습니다. 실제 생성 payload의 모듈 수와 카메라의 0.10 m 오프셋을 사용해 네 모서리 화각·모듈당 3px 이상을 검증했습니다. 두 문제 모두 수정 전 테스트 실패와 수정 후 통과를 확인했습니다.
+
+서버 ROS 빌드, 모델 렌더링, 실제 사람 검출 및 전체 항법 실행은 아직 하지 않았습니다. 이 Mac에는 ros2/colcon/gz 명령이 없습니다. 로컬 검증 성공은 서버 성공을 뜻하지 않습니다.

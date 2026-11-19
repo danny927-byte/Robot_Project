@@ -1,0 +1,3 @@
+string delivery_id
+---
+bool cancelled

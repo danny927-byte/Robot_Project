@@ -1,0 +1,7 @@
+# 최신 카메라 프레임에서 QR을 읽는다. expected_kind: "prescription" | "bag" | "" (전부)
+string expected_kind
+float32 max_image_age_s        # 이보다 오래된 프레임은 쓰지 않음 (0이면 기본값)
+---
+bool found
+string[] payloads              # expected_kind와 맞는 것만
+string reason                  # ok, no_image, stale_image, no_qr, wrong_kind

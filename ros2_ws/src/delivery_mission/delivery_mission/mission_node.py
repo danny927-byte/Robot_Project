@@ -1,0 +1,290 @@
+"""Delivery mission orchestrator: runs core.mission.DeliveryMission over ROS 2.
+
+Services  /delivery/start, /delivery/cancel (std_srvs/Trigger)
+Publishes /delivery/status (delivery_interfaces/DeliveryStatus, transient local)
+Uses      Nav2 navigate_to_pose action, /delivery/scan_qr, /pharmacy/*,
+          /perception/register_appearance, /perception/find_target, /target/plan_approach
+
+Every command from the state machine is executed here and its result is fed
+back as an event. Only this node sends navigation goals, and at most one goal
+is active (a new goal cancels the previous one), so Nav2 and the approach
+never command the base at the same time.
+"""
+import math
+
+import rclpy
+import yaml
+from action_msgs.msg import GoalStatus
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import NavigateToPose
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_srvs.srv import Trigger
+
+from delivery_interfaces.msg import DeliveryStatus
+from delivery_interfaces.srv import (
+    CancelPreparation, FindTarget, GetPreparationStatus, PlanApproach, RegisterAppearance,
+    RequestPreparation, ScanQr, VerifyBag,
+)
+from delivery_mission.core import mission as M
+from delivery_mission.core.payloads import PayloadError, parse_prescription
+from delivery_mission.core.store import DeliveryStore, DuplicatePrescription
+
+
+def _yaw_to_quat(yaw):
+    return 0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0)
+
+
+class MissionNode(Node):
+    def __init__(self):
+        super().__init__("delivery_mission")
+        p = self.declare_parameter
+        p("layout_file", "")
+        p("db_path", "data/runtime/deliveries.db")
+        p("map_frame", "map")
+        p("observation_points", ["obs_1", "obs_2", "obs_3"])
+        p("search_rounds", 2)
+        p("observations_per_point", 2)
+        p("prep_timeout_s", 120.0)
+        p("handover_wait_s", 3.0)
+        p("service_timeout_s", 10.0)
+
+        layout_file = self.get_parameter("layout_file").value
+        if not layout_file:
+            raise RuntimeError("parameter layout_file is required (hospital_sim/config/hospital_layout.yaml)")
+        with open(layout_file, encoding="utf-8") as f:
+            self.locations = yaml.safe_load(f)["locations"]
+        self.map_frame = self.get_parameter("map_frame").value
+        self.store = DeliveryStore(self.get_parameter("db_path").value)
+        self.mission_config = M.MissionConfig(
+            observation_points=tuple(self.get_parameter("observation_points").value),
+            search_rounds=self.get_parameter("search_rounds").value,
+            observations_per_point=self.get_parameter("observations_per_point").value,
+            prep_timeout_s=self.get_parameter("prep_timeout_s").value,
+        )
+        missing = [n for n in list(self.mission_config.observation_points) + ["home", "pharmacy", "waiting_room"]
+                   if n not in self.locations]
+        if missing:
+            raise RuntimeError(f"locations missing in layout: {missing}")
+        self.mission = M.DeliveryMission(self.mission_config)
+        self.prescription_payload = ""
+        self.appearance_path = ""
+        self.goal_handle = None
+
+        self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self.cli = {
+            "scan": self.create_client(ScanQr, "/delivery/scan_qr"),
+            "register": self.create_client(RegisterAppearance, "/perception/register_appearance"),
+            "prepare": self.create_client(RequestPreparation, "/pharmacy/request_preparation"),
+            "status": self.create_client(GetPreparationStatus, "/pharmacy/get_status"),
+            "verify": self.create_client(VerifyBag, "/pharmacy/verify_bag"),
+            "cancel_prep": self.create_client(CancelPreparation, "/pharmacy/cancel"),
+            "find": self.create_client(FindTarget, "/perception/find_target"),
+            "approach": self.create_client(PlanApproach, "/target/plan_approach"),
+        }
+        latched = QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.status_pub = self.create_publisher(DeliveryStatus, "/delivery/status", latched)
+        self.create_service(Trigger, "/delivery/start", self._srv_start)
+        self.create_service(Trigger, "/delivery/cancel", self._srv_cancel)
+        self.get_logger().info("ready: call /delivery/start")
+
+    # ---- service entry points ------------------------------------------------
+    def _srv_start(self, _req, res):
+        if self.mission.state not in (M.IDLE,) + M.TERMINAL:
+            res.success, res.message = False, f"busy ({self.mission.state})"
+            return res
+        if self.mission.state in M.TERMINAL:
+            self.mission = M.DeliveryMission(self.mission_config)
+        self._run(self.mission.start())
+        res.success, res.message = True, "started"
+        return res
+
+    def _srv_cancel(self, _req, res):
+        cmds = self.mission.cancel("operator")
+        self._run(cmds)
+        res.success, res.message = bool(cmds), self.mission.state
+        return res
+
+    # ---- command execution ---------------------------------------------------
+    def _run(self, cmds):
+        for cmd in cmds:
+            handler = getattr(self, "_do_" + type(cmd).__name__)
+            handler(cmd)
+
+    def _later(self, delay_s, fn):
+        if delay_s <= 0:
+            fn()
+            return
+        timer = None
+
+        def fire():
+            timer.cancel()
+            self.destroy_timer(timer)
+            fn()
+        timer = self.create_timer(delay_s, fire)
+
+    def _call(self, key, request, on_result, on_error):
+        client = self.cli[key]
+        if not client.wait_for_service(timeout_sec=0.5):
+            on_error(f"service_unavailable:{client.srv_name}")
+            return
+        future = client.call_async(request)
+
+        def done(f):
+            try:
+                result = f.result()
+            except Exception as exc:  # noqa: BLE001 - surface any transport error as an event
+                on_error(f"service_error:{exc}")
+                return
+            on_result(result)
+        future.add_done_callback(done)
+
+    def _do_Persist(self, cmd):
+        if cmd.delivery_id:
+            try:
+                self.store.set_state(cmd.delivery_id, cmd.state, cmd.reason)
+            except ValueError as exc:
+                self.get_logger().warn(str(exc))
+        msg = DeliveryStatus()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.delivery_id = cmd.delivery_id or ""
+        msg.state, msg.reason = cmd.state, cmd.reason
+        self.status_pub.publish(msg)
+        self.get_logger().info(f"[{msg.delivery_id or '-'}] {cmd.state} {cmd.reason}")
+
+    def _do_ScanPrescription(self, _cmd):
+        req = ScanQr.Request(expected_kind="prescription")
+
+        def ok(res):
+            if not res.found:
+                self._run(self.mission.on_prescription(None, res.reason))
+                return
+            try:
+                rx = parse_prescription(res.payloads[0])
+                delivery = self.store.create(rx)
+            except PayloadError as exc:
+                self._run(self.mission.on_prescription(None, exc.reason))
+                return
+            except DuplicatePrescription as exc:
+                self._run(self.mission.on_prescription(None, f"duplicate:{exc.delivery_id}"))
+                return
+            self.prescription_payload = res.payloads[0]
+            self._run(self.mission.on_prescription(delivery.delivery_id))
+        self._call("scan", req, ok, lambda e: self._run(self.mission.on_prescription(None, e)))
+
+    def _do_RegisterAppearance(self, cmd):
+        def ok(res):
+            if res.success:
+                self.appearance_path = res.appearance_path
+                self.store.set_appearance(cmd.delivery_id, res.appearance_path, res.feature_version)
+            self._run(self.mission.on_appearance(res.success, res.reason))
+        self._call("register", RegisterAppearance.Request(delivery_id=cmd.delivery_id), ok,
+                   lambda e: self._run(self.mission.on_appearance(False, e)))
+
+    def _do_RequestPreparation(self, cmd):
+        req = RequestPreparation.Request(delivery_id=cmd.delivery_id, prescription_payload=self.prescription_payload)
+        self._call("prepare", req, lambda r: self._run(self.mission.on_preparation_accepted(r.accepted, r.reason)),
+                   lambda e: self._run(self.mission.on_preparation_accepted(False, e)))
+
+    def _do_CheckPreparation(self, cmd):
+        def check():
+            now = self.get_clock().now().nanoseconds / 1e9
+            self._call("status", GetPreparationStatus.Request(delivery_id=cmd.delivery_id),
+                       lambda r: self._run(self.mission.on_preparation_status(r.status, now)),
+                       lambda e: self._run(self.mission.on_preparation_status("unavailable", now)))
+        self._later(cmd.delay_s, check)
+
+    def _do_CancelPreparation(self, cmd):
+        self._call("cancel_prep", CancelPreparation.Request(delivery_id=cmd.delivery_id), lambda r: None,
+                   lambda e: self.get_logger().warn(e))
+
+    def _do_ScanBag(self, cmd):
+        def scanned(res):
+            if not res.found:
+                self._run(self.mission.on_bag(False, f"unreadable:{res.reason}"))
+                return
+            req = VerifyBag.Request(delivery_id=cmd.delivery_id, scanned_payload=res.payloads[0])
+            self._call("verify", req, lambda r: self._run(self.mission.on_bag(r.ok, r.reason)),
+                       lambda e: self._run(self.mission.on_bag(False, e)))
+        self._call("scan", ScanQr.Request(expected_kind="bag"), scanned,
+                   lambda e: self._run(self.mission.on_bag(False, e)))
+
+    def _do_FindTarget(self, cmd):
+        def find():
+            req = FindTarget.Request(delivery_id=cmd.delivery_id, appearance_path=self.appearance_path)
+
+            def ok(res):
+                obs = res.observation if res.observation.valid else None
+                self._run(self.mission.on_find_result(res.decision, obs, res.reason))
+            self._call("find", req, ok, lambda e: self._run(self.mission.on_find_result(M.HOLD, None, e)))
+        self._later(cmd.delay_s, find)
+
+    def _do_PlanApproach(self, cmd):
+        def ok(res):
+            self._run(self.mission.on_approach_plan(res.goal if res.success else None, res.reason))
+        self._call("approach", PlanApproach.Request(observation=cmd.observation), ok,
+                   lambda e: self._run(self.mission.on_approach_plan(None, e)))
+
+    def _do_Handover(self, cmd):
+        # Virtual handover: the robot is stopped at the stand-off goal and the target was re-verified.
+        def done():
+            self.get_logger().info(f"[{cmd.delivery_id}] virtual handover complete")
+            self._run(self.mission.on_handover(True, "virtual_handover"))
+        self._later(self.get_parameter("handover_wait_s").value, done)
+
+    def _do_CancelNavigation(self, _cmd):
+        if self.goal_handle is not None:
+            self.goal_handle.cancel_goal_async()
+            self.goal_handle = None
+
+    def _do_Navigate(self, cmd):
+        self._do_CancelNavigation(None)
+        if cmd.pose is not None:
+            pose = cmd.pose
+        else:
+            x, y, yaw = self.locations[cmd.place]
+            pose = PoseStamped()
+            pose.header.frame_id = self.map_frame
+            pose.pose.position.x, pose.pose.position.y = float(x), float(y)
+            q = _yaw_to_quat(float(yaw))
+            pose.pose.orientation.x, pose.pose.orientation.y, pose.pose.orientation.z, pose.pose.orientation.w = q
+        pose.header.stamp = self.get_clock().now().to_msg()
+        tag = cmd.tag
+        self.get_logger().info(f"nav#{tag} {cmd.purpose} -> {cmd.place or 'pose'} "
+                               f"({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})")
+        if not self.nav.wait_for_server(timeout_sec=2.0):
+            self._run(self.mission.on_nav_result(tag, False, "nav2_unavailable"))
+            return
+        goal = NavigateToPose.Goal(pose=pose)
+        send = self.nav.send_goal_async(goal)
+
+        def accepted(f):
+            handle = f.result()
+            if not handle.accepted:
+                self._run(self.mission.on_nav_result(tag, False, "rejected"))
+                return
+            if self.mission.active_nav_tag == tag:
+                self.goal_handle = handle
+            handle.get_result_async().add_done_callback(
+                lambda rf: self._run(self.mission.on_nav_result(
+                    tag, rf.result().status == GoalStatus.STATUS_SUCCEEDED, f"status={rf.result().status}")))
+        send.add_done_callback(accepted)
+
+
+def main():
+    rclpy.init()
+    node = MissionNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.store.close()
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()
