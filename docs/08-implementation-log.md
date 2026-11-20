@@ -223,7 +223,7 @@ py_compile 전체, pyflakes(의도적 import 1건 외 경고 없음), package.xm
 1. 서버에서 단계 C-1 측정(`scripts/measure_camera_test.sh`) → 카메라 해상도·주기 확정.
 2. 서버에서 `colcon build --symlink-install`, 오류 수정. `colcon test`로 core 테스트 재실행.
 3. YOLO26n(실패 시 YOLO11n) ONNX 내보내기 → `weights/`, 출처·버전 기록. `hospital.launch.py`만 띄워 `/perception/debug_image`로 마네킹 검출 확인. 안 되면 사람 모델 교체.
-4. `nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.
+4. ~~`nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.~~ (2026-11-20 RPP로 완료, 아래 「서버 Nav2 RPP 주행 시험」)
 5. `delivery_demo.launch.py` 전체 흐름 1회, 이어서 봉투 불일치·대상 미발견 실패 경로 시연.
 6. MPPI 설정(`nav2_mppi.yaml`)과 실험 실행기(`experiment_runner`)는 위가 동작한 뒤 추가.
 
@@ -313,3 +313,41 @@ PY
 기본 경로는 `weights/yolo26n.onnx`다. YOLO11n을 사용하려면 ROS 및 워크스페이스 환경을 source한 터미널에서 `ros2 launch hospital_bringup delivery_demo.launch.py model_path:=$HOME/Robot_Project/weights/yolo11n.onnx`로 지정한다. 백업 후보는 이 한 시야에서 CPU 지연이 더 낮았다.
 
 이미 주행 환경이 실행 중이어서 로봇 위치를 변경하지 않았다. 대기실 쪽 두 명, 거리·각도·가림 변화, ROS 서비스에서의 외형 등록·재매칭, 전체 배송과 동시 실행 성능, 병원 특화 가중치 비교는 미검증이다.
+## 서버 Nav2 RPP 주행 시험 — 2026-11-20
+
+서버(Ubuntu 24.04.4, ROS 2 Jazzy, Gazebo Sim 8.15)에서 `feature/delivery-flow`의 월드와 Nav2를 처음 실제로 돌렸다. 공개 자산은 `prepare_assets.py`로 준비했다(`assets/cache/` 13 MB, `models/public_assets/` 18 MB, 둘 다 Git 제외).
+
+**변경 (PR #6, #7)**
+
+- PR #6: `hospital_bringup/config/nav2_rpp.yaml` 추가(`nav2_dwb.yaml`에서 `controller_server.FollowPath`만 Regulated Pure Pursuit로 교체, 속도 한계 동일 vx 0.26 m/s·wz 1.0 rad/s). `nav2.launch.py`·`delivery_demo.launch.py` 기본값을 RPP로 변경. DWB 설정은 비교용으로 유지.
+- PR #7: `delivery_bot` 앞쪽 캐스터 추가(x=+0.14, 뒤 캐스터와 대칭).
+
+**첫 시험 실패와 원인**
+
+- 실행: `hospital.launch.py scenario:=false` + `nav2.launch.py`, 목표 대기실 → 약국 → 출발점.
+- 결과: 약 2 m 이동 뒤 세 목표 모두 ABORTED(경로 계획 실패 "Failed to create plan", 오류 코드 208).
+- 원인: 캐스터가 뒤에만 있어 로봇이 앞으로 기울었다(Gazebo pitch 0.299 rad ≈ 17°). 높이 0.25 m 라이다가 바닥을 맞아 `/scan` 정면 0.81 m, ±30° 0.94 m, ±60° 1.6 m(= 0.25/tan 0.299 / cos θ)로 가짜 장애물을 만들었고, costmap에 쌓여 로봇이 갇혔다.
+
+**캐스터 수정 후 결과** (Nav2 한 개, RTF 1.0, `/scan` 9.8 Hz)
+
+| 목표 | 결과 | 시뮬 시간 | 이동 거리 | 위치 오차(AMCL) | 방향 오차 |
+| --- | --- | --- | --- | --- | --- |
+| 대기실 (3.25, 4.0) | SUCCEEDED | 16.2 s | 3.60 m | 0.158 m | 0.33 rad |
+| 약국 (10.6, 7.1) | SUCCEEDED | 38.5 s | 9.16 m | 0.128 m | 0.28 rad |
+| 출발점 (0.5, 1.5) | SUCCEEDED | 54.7 s | 12.44 m | 0.109 m | 0.33 rad |
+
+- 정지·주행 중 pitch 0.000. 출발점 도착 뒤 AMCL (0.59, 1.56), Gazebo 실제 위치 (0.63, 1.55): 차이 약 4 cm.
+- 오차는 도착 직후 AMCL로 잰 값이라 goal checker 허용치(0.15 m, 0.25 rad)를 조금 넘는 값이 있다. 도착 판정 뒤 AMCL 갱신 차이로 보이나 확인하지 않았다.
+- 점검 스크립트는 `scripts/sim/`에 있다: `nav_goals.py`(NavigateToPose 목표를 차례로 보내고 결과·시간·오차를 출력, 이 표를 만든 스크립트), `scan_peek.py`(`/scan` 주요 각도 거리), `grab_frame.py`(RGB·depth 한 장씩 PNG 저장). `nav_goals.py`의 목표 좌표는 `hospital_layout.yaml`의 `locations`를 고정값으로 옮긴 것이라 배치를 바꾸면 함께 고친다.
+
+**렌더링 확인**
+
+- 월드는 `render_engine=ogre`, `gz sim -s`(서버만)와 `DISPLAY=:0`에서 카메라·라이다가 동작했다.
+- `headless:=false`(`gz sim` GUI 포함)는 GUI가 기본 OGRE2를 써서 Mesa(`libgallium`)에서 segfault했다. GUI는 별도로 `gz sim -g --render-engine-gui ogre`로 띄우면 동작했다(서버 데스크톱에서 확인). `hospital.launch.py`의 GUI 경로는 아직 고치지 않았다.
+- 같은 Nav2를 두 번 띄우면(노드 이름 중복) `unknown goal response`, `invalid status value`로 목표가 중단된다. Nav2는 하나만 띄운다.
+
+**미실행·미확인**
+
+- 사람 이동 시나리오(`scenario:=true`), `delivery_demo.launch.py` 전체 흐름, YOLO 사람 검출(가중치 없음)
+- 반복 시행·DWB와 비교, 경사·턱에서 4점 접지(바퀴 2 + 캐스터 2) 영향
+- `delivery_mission` QR 왕복 테스트 1건 실패(OpenCV 4.6, 140자 payload를 모듈 6 px·여백 없이 만들면 디코딩 실패) 미수정
