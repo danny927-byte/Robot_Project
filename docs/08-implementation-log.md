@@ -298,5 +298,20 @@ ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX�
 
 **미확인**
 
-- `qr_scanner_node`의 `/delivery/scan_qr` 서비스 경로: 호출 시점에 다른 작업이 Nav2 목표 (3.5, 6.3)을 보내 로봇이 QR 앞을 떠나 있었다(`no_qr`). 로봇이 QR 앞에 있을 때 다시 호출해야 한다.
 - 다른 거리·각도, 사람이 QR을 가리는 경우, 반복 시행
+
+**`/delivery/scan_qr` 서비스 경로 — 2026-11-21**
+
+`hospital.launch.py scenario:=false`와 `qr_scanner_node`(`use_sim_time:=true`)만 띄우고 `ros2 service call /delivery/scan_qr`로 확인했다. Nav2는 띄우지 않았고, 약국 앞 자세는 `gz service .../set_pose`로 로봇을 옮겨 만들었다(센서 점검용 배치이며 인식 입력에는 쓰지 않음).
+
+| 로봇 자세(Gazebo) | `expected_kind` | 결과 |
+| --- | --- | --- |
+| 접수 (0.5, 1.5), yaw 0 | `prescription` | `found=True`, `reason=ok`, 처방 payload 1개 |
+| 접수 | `bag` | `found=False`, `reason=wrong_kind` |
+| 접수 | `""`(전부) | `found=True`, `reason=ok`, 처방 payload 1개 |
+| 약국 (10.6, 7.1), yaw 1.571 | `bag` | `found=True`, `reason=ok`, 봉투 payload 1개 |
+| 약국 | `prescription` | `found=False`, `reason=wrong_kind` |
+
+- 두 payload 모두 `prescription_id=MOCK-RX-001`, `package_id=MOCK-PK-001`로 같은 배송을 가리킨다.
+- `qr_scanner_node`를 Ctrl-C(SIGINT)로 끄면 `rclpy.executors.ExternalShutdownException` traceback을 내고 종료 코드 1로 끝난다(`main`이 `KeyboardInterrupt`만 잡음). 동작에는 영향이 없고 수정하지 않았다.
+- `stale_image`, `no_image` 경로와 Nav2로 도착한 실제 자세에서의 서비스 호출은 확인하지 않았다(Nav2 도착 자세의 영상 디코딩은 위 표에서 확인).
