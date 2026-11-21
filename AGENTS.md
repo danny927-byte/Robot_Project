@@ -1,6 +1,6 @@
 # Robot_Project 작업 지침
 
-이 저장소는 병원 내 약 배송 로봇의 Gazebo 시뮬레이션 프로젝트다. `patient_perception`의 ROS 독립 의복 특징 코어와 단위 테스트, `hospital_sim`의 고정 RGB-D 카메라 시험 월드·launch가 있다. 서버에서 `hospital_sim` 빌드·카메라 측정을 완료했다. `patient_perception`의 서버 빌드, 배송용 월드·로봇·Nav2는 아직 확인되거나 구현되지 않았다.
+이 저장소는 병원 내 약 배송 로봇의 Gazebo 시뮬레이션 프로젝트다. 환자 의복 특징 비교, Gazebo 카메라와 병원 월드, ROS 2 배송 흐름과 Nav2 연동을 다룬다. 기능별 구현·병합 상태는 현재 작업 브랜치와 `main`의 Git 기록 및 실제 파일로 확인하고, 서버 실행 결과와 미검증 항목은 `docs/08-implementation-log.md`의 해당 브랜치 기록과 대조한다.
 
 ## 작업 전 확인
 
