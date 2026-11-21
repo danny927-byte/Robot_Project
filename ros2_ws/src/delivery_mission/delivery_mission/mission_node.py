@@ -11,13 +11,16 @@ is active (a new goal cancels the previous one), so Nav2 and the approach
 never command the base at the same time.
 """
 import math
+import time
 
 import rclpy
 import yaml
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
+from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from rclpy.action import ActionClient
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
@@ -49,6 +52,8 @@ class MissionNode(Node):
         p("prep_timeout_s", 120.0)
         p("handover_wait_s", 3.0)
         p("service_timeout_s", 10.0)
+        p("nav2_ready_timeout_s", 120.0)  # wait this long for bt_navigator to be active per goal
+        p("nav2_state_service", "/bt_navigator/get_state")
         p("cancel_wait_s", 5.0)        # max wait for a cancelled Nav2 goal to end before the next
 
         layout_file = self.get_parameter("layout_file").value
@@ -77,6 +82,8 @@ class MissionNode(Node):
         self._latest_nav_tag = None  # newest Navigate command (also return_home in terminal states)
 
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self.nav2_state = self.create_client(GetState, self.get_parameter("nav2_state_service").value)
+        self._nav2_ready = False
         self.cli = {
             "scan": self.create_client(ScanQr, "/delivery/scan_qr"),
             "register": self.create_client(RegisterAppearance, "/perception/register_appearance"),
@@ -128,6 +135,16 @@ class MissionNode(Node):
             self.destroy_timer(timer)
             fn()
         timer = self.create_timer(delay_s, fire)
+
+    def _wall_later(self, delay_s, fn):
+        """One-shot timer on the steady clock: runs even before /clock (sim time) is published."""
+        timer = None
+
+        def fire():
+            timer.cancel()
+            self.destroy_timer(timer)
+            fn()
+        timer = self.create_timer(delay_s, fire, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def _call(self, key, request, on_result, on_error):
         client = self.cli[key]
@@ -259,9 +276,54 @@ class MissionNode(Node):
         self._latest_nav_tag = tag
         self.get_logger().info(f"nav#{tag} {cmd.purpose} -> {cmd.place or 'pose'} "
                                f"({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})")
-        if not self.nav.wait_for_server(timeout_sec=2.0):
-            self._run(self.mission.on_nav_result(tag, False, "nav2_unavailable"))
-            return
+        if self._nav2_ready and self.nav.server_is_ready():
+            self._dispatch_goal(tag, pose)
+        else:
+            self._wait_nav2_ready(tag, pose)
+
+    def _wait_nav2_ready(self, tag, pose):
+        """Poll until bt_navigator is active, then send; fail the goal only after the timeout.
+
+        The action server exists before bt_navigator is activated and rejects goals until then,
+        so a /delivery/start right after launch failed at once (nav2_unavailable / rejected,
+        docs/08 2026-11-22).
+        """
+        self._nav2_ready = False
+        deadline = time.monotonic() + self.get_parameter("nav2_ready_timeout_s").value
+        self.get_logger().info(f"nav#{tag} waiting for Nav2 ({self.nav2_state.srv_name} = active)")
+
+        def retry(why):
+            if time.monotonic() >= deadline:
+                self.get_logger().error(f"nav#{tag} Nav2 not ready: {why}")
+                self._run(self.mission.on_nav_result(tag, False, f"nav2_not_ready:{why}"))
+            else:
+                self._wall_later(1.0, poll)
+
+        def checked(f):
+            if self._latest_nav_tag != tag:
+                return
+            result = f.result()
+            label = result.current_state.label if result is not None else "no_response"
+            if label == "active" and self.nav.server_is_ready():
+                self._nav2_ready = True
+                self.get_logger().info(f"nav#{tag} Nav2 ready")
+                self._dispatch_goal(tag, pose)
+            else:
+                retry(f"bt_navigator={label}")
+
+        def poll():
+            if self._latest_nav_tag != tag:
+                return  # superseded by a newer goal while waiting
+            if not self.nav.server_is_ready():
+                retry("no_action_server")
+            elif not self.nav2_state.service_is_ready():
+                retry("no_state_service")
+            else:
+                self.nav2_state.call_async(GetState.Request()).add_done_callback(checked)
+
+        poll()
+
+    def _dispatch_goal(self, tag, pose):
         # bt_navigator answers a cancel request at once but finishes the cancel later; a goal that
         # arrives in between is terminated together with the old one (no return home after
         # /delivery/cancel, docs/08 2026-11-22). So send only after the old goal has ended, with a
