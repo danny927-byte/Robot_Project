@@ -224,7 +224,7 @@ py_compile 전체, pyflakes(의도적 import 1건 외 경고 없음), package.xm
 2. 서버에서 `colcon build --symlink-install`, 오류 수정. `colcon test`로 core 테스트 재실행.
 3. YOLO26n(실패 시 YOLO11n) ONNX 내보내기 → `weights/`, 출처·버전 기록. `hospital.launch.py`만 띄워 `/perception/debug_image`로 마네킹 검출 확인. 안 되면 사람 모델 교체.
 4. ~~`nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.~~ (2026-11-20 RPP로 완료, 아래 「서버 Nav2 RPP 주행 시험」)
-5. ~~`delivery_demo.launch.py` 전체 흐름 1회~~ (2026-11-22 성공, 아래 「전체 배송 데모 1회」), ~~이어서 봉투 불일치·대상 미발견 실패 경로 시연~~ (2026-11-22, 아래 「실패 경로 시연과 취소 후 복귀 수정」).
+5. 2026-11-22 전체 배송 데모 2회 성공을 확인했다. 봉투 불일치·대상 미발견·취소 후 복귀 결과는 아래 「실패 경로 시연과 취소 후 복귀 수정」을 참고한다.
 6. MPPI 설정(`nav2_mppi.yaml`)과 실험 실행기(`experiment_runner`)는 위가 동작한 뒤 추가.
 
 ## 공개 자산 소형 병원 적용 — 2026-11-18
@@ -472,27 +472,6 @@ PY
 - Gazebo(YOLO26n, 앞 절과 같은 절차): 접수 등록 성공, obs_2 MATCH 0.882(차이 0.696), A가 없는 obs_1·obs_3은 HOLD(최고 0.188·0.178). YOLO11n 결과와 같다.
 - 주의: 한 사람이 다른 사람 앞에 서서 뒤 사람 박스의 80% 이상을 가리면 뒤 사람 박스가 지워질 수 있다. 등록은 사람 1명만 보일 때 하므로 이 경우 "1명"으로 잘못 판단할 수 있다. 가림 장면은 아직 시험하지 않았다.
 
-## 전체 배송 데모 1회 — 2026-11-22
-
-`feature/delivery-flow` `efca5f9`(PR #6·#7·#10·#11·#15·#16 반영)에서 저장소 루트를 기준으로 `ros2 launch hospital_bringup delivery_demo.launch.py data_dir:=<임시 폴더>`를 기본값(YOLO26n, Nav2 RPP, headless, `scenario` 켬)으로 띄우고 약 45초 뒤 `/delivery/start`를 호출했다. `scripts/sim/status_watch.py`로 `/delivery/status`를 기록했다.
-
-| 상태 | 시뮬 시각(s) | 결과 |
-| --- | ---: | --- |
-| `scan_prescription` | 43 | 처방 QR 디코딩 1개 |
-| `register_appearance` | 43 | patient_a 상의·하의 등록 |
-| `to_pharmacy` | 43 → 94 | 약국 도착. 조제 요청 ok, `scenario_node`가 patient_a를 좌석 (5.5, 9.0)으로 이동 |
-| `wait_ready` → `scan_bag` | 94 | 봉투 QR 디코딩, 봉투 대조 ok |
-| `to_waiting_room` | 94 → 135 | 대기실 도착 |
-| `search_observe` obs_1 | 145 | B·C만 보여 HOLD 2회(0.193, 0.189) |
-| `search_observe` obs_2 | 158 | MATCH 0.892, 1·2위 차이 0.717 |
-| `plan_approach` → `approaching` | 159 → 168 | 사람 추정 위치 (5.43, 8.79), 접근 목표 (5.17, 7.82, 1.31) |
-| `verify_target` | 168 | MATCH 0.787(혼자 보임) |
-| `handover` → `done` | 171 | `virtual_handover` |
-
-- 시작부터 인계까지 시뮬 약 128 s(실제 약 130 s). 사람 추정 위치는 실제 좌석과 약 0.2 m 차이.
-- 인계 뒤 `return_home` 주행이 시작됐으나 기록을 `done`에서 끝내고 정리해 복귀 완료는 확인하지 않았다.
-- 종료 시 Python 노드 6개가 `ExternalShutdownException`/`RCLError` traceback을 냈다. 모두 Ctrl-C(SIGINT) 이후이며 배송 중 오류는 없었다.
-- 미확인: 반복 성공률, 실패 경로(봉투 불일치·대상 미발견·취소), 복귀 완료, GUI 모드 동시 실행.
 
 ## 실패 경로 시연과 취소 후 복귀 수정 — 2026-11-22
 
@@ -542,3 +521,79 @@ PY
 
 - 재확인 점수는 1 m에서 0.78~0.79(검출될 때)였던 것이 2.5 m에서 0.896~0.899로 올랐다.
 - 2회차: launch 1.6 s 뒤 시작해 카메라 영상이 오기 전에 처방 QR을 읽었다. `qr_scanner`가 `no_image`를 답했고, 미션이 지연 없이 3회 재시도해 바로 실패했다. Nav2 준비 대기와 같은 종류의 시작 시점 문제이며 수정하지 않았다(재시도 간격이나 카메라 준비 대기가 필요).
+
+## 전체 배송 데모 1회 성공 — 2026-11-22
+
+`delivery_demo.launch.py`를 기본값으로 서버에서 한 번 끝까지 돌렸다. 코드는 `feature/delivery-flow` `efca5f9`(PR #16 병합 직후, 내용은 `main` `a8a48e6`과 같음)다.
+
+**실행 조건**
+
+- 검출기 YOLO26n(`weights/yolo26n.onnx`), Nav2 제어기 RPP(`nav2_rpp.yaml`), Gazebo 서버만(headless), `scenario:=true`(로봇이 약국으로 떠날 때 `scenario_node`가 patient_a를 대기실 좌석으로 옮김).
+- 인물: patient_a 초록, patient_b 빨강, patient_c 노랑 단색 옷(앞 절).
+- 실행 DB·등록 특징은 임시 폴더의 `data_dir`에 두었고 저장소에는 남기지 않았다.
+
+**상태 진행** (`/delivery/status` 기록, 시뮬 시간)
+
+| 시뮬 시간 | 상태 | 내용 |
+| --- | --- | --- |
+| 43 s | scan_prescription → register_appearance → to_pharmacy | 처방 QR 1개 디코딩, 배송 ID `DLV-20261121-161922-a0d657` 생성, patient_a 상의·하의 등록. `scenario_node`가 patient_a를 (5.5, 9.0)으로 옮김 |
+| 94 s | wait_ready → scan_bag → to_waiting_room | 약국 도착, 봉투 QR 1개 디코딩, 봉투 대조 ok |
+| 135~147 s | search_move(obs_1) → search_observe | B·C만 보임: HOLD 2회(최고 0.193·0.189, 차이 0.005·0.009) |
+| 147~158 s | search_move(obs_2) → search_observe | **MATCH 0.892, 1·2위 차이 0.717** (화면 속 2명) |
+| 158~159 s | plan_approach → approaching | 사람 위치 (5.43, 8.79) 추정, 접근 목표 (5.17, 7.82, yaw 1.31) |
+| 168 s | verify_target → handover | 재확인 MATCH 0.787(화면 속 1명) |
+| 171 s | done | `virtual_handover` |
+
+- 배송 시작(43 s)부터 인계(171 s)까지 시뮬 시간 128 s, 실제 시간 약 130 s.
+- 추정한 patient_a 위치 (5.43, 8.79)는 옮겨 놓은 좌석 (5.5, 9.0)과 약 0.22 m 차이다(비교용으로만 사용, 탐색에는 쓰지 않음).
+- obs_1에서 다른 사람을 고르지 않고 보류한 뒤 obs_2로 옮겨 찾았다. 계획한 "B·C만 보이는 지점에서 HOLD" 동작이 실제 흐름에서 나왔다.
+
+**로그**
+
+- 배송 중 오류는 없었다. Traceback 6건은 모두 종료(Ctrl-C) 때 노드가 `rclpy` 종료 뒤 `spin`을 돌다 난 `RCLError`(context invalid) 등이다. 종료 처리 정리는 아직 하지 않았다.
+- 시작 직후 `local_costmap`이 `base_link`→`odom` 변환을 기다린 메시지는 로봇 생성 전이라 나온 것으로 보인다.
+
+**미확인**
+
+- 한 번만 돌렸다. 반복 성공률을 모른다.
+- 실패 경로(봉투 불일치, 대상 미발견, 처방 중복, 취소)는 시연하지 않았다.
+- 인계 뒤 출발점 복귀는 시작만 했고 완료 전에 정리했다(마지막 로봇 위치 (4.54, 7.27)).
+- GUI로 주행 모습을 보지 않았고, 녹화하지 않았다.
+
+## 전체 배송 데모 2회째와 실행 스크립트 — 2026-11-22
+
+앞 절과 별도로, 같은 코드(main `a8a48e6`)를 임시 worktree에서 `--symlink-install`로 빌드해 다시 끝까지 돌렸다. 같은 시간대에 앞 절의 실행도 같은 서버에서 돌았다(아래 3·4번 문제의 배경). 서버(Ubuntu 24.04.4, ROS 2 Jazzy, Gazebo Sim 8.15, `DISPLAY=:0`, `LIBGL_ALWAYS_SOFTWARE=1`)에서 `colcon build --symlink-install` 후 `delivery_demo.launch.py`(기본값: RPP, YOLO26n, `scenario:=true`)를 띄우고 45초 뒤 `/delivery/start`를 호출했다. 원자료는 `data/runtime/demo/`(Git 제외)에 있다.
+
+**결과(두 번째 성공): 처방 QR → 외형 등록 → 약국 → 봉투 대조 → 대기실 재탐색 → 접근 → 재확인 → 가상 인계까지 1회 성공 (`done virtual_handover`, start 후 약 152초, 벽시계).**
+
+| start 후 | 상태 | 내용 |
+| ---: | --- | --- |
+| 0 s | scan_prescription → register_appearance → to_pharmacy | 처방 QR 1개, 상의·하의 등록. 시나리오가 patient_a를 (5.5, 9.0)으로 옮김 |
+| 1 s | to_pharmacy 재시도 | 첫 목표: bt_navigator가 `compute_path_to_pose` 응답 시간 초과로 실패 → 미션 재시도(1회)로 성공 |
+| 52 s | wait_ready → scan_bag → to_waiting_room | 약 준비 완료(20 s), 봉투 QR 일치 |
+| 104 s | search_observe obs_1 | HOLD 2회 (최고 0.208, 0.191) → 다음 지점 |
+| 117 s | search_observe obs_2 → plan_approach → approaching | MATCH 0.896 (차이 0.656), 사람 (5.39, 8.83) → 접근 목표 (5.14, 7.86, 1.31) |
+| 127 s | verify_target | 후보 없음(`no_candidates`, 가까워서 시야 밖으로 추정) → obs_2 재관찰 |
+| 140 s | obs_2 → 재접근 | MATCH 0.817 → 접근 목표 (5.04, 7.86) |
+| 149 s | verify_target → handover | MATCH 0.737 |
+| 152 s | done | 가상 인계 후 출발점 복귀 시작 |
+
+- 대상 재탐색은 약국 왕복 중 자리를 옮긴 환자를 저장된 외형 특징으로 찾은 것이다. 단기 추적 ID·시뮬레이터 정답은 쓰지 않았다.
+- 접근 후 재확인에서 대상이 안 보이면 인계하지 않고 관찰 지점으로 돌아갔다(설계대로).
+
+**실행 중 발견·수정한 문제**
+
+1. `hospital_sim/scripts/scenario_node.py`가 Git에 실행 권한 없이(100644) 저장되어 `--symlink-install` 빌드에서 launch가 `executable 'scenario_node.py' not found`로 종료 → 100755로 수정. 일반 빌드는 `install(PROGRAMS)`가 권한을 붙여 드러나지 않았다.
+2. 이전 실행의 배송 DB(`data/runtime/deliveries.db`)에 같은 처방이 남아 있으면 `duplicate`로 바로 실패한다(중복 방지 설계대로). 실행마다 `data_dir`을 새로 지정한다.
+3. 이전 실행의 `parameter_bridge`가 남으면 새 Gazebo에 붙어 `/scan`·`/tf`·`/clock`을 중복 발행한다(`/scan` 19.4 Hz, `Detected jump back in time`). AMCL의 `map→odom`이 나오지 않아 planner가 활성화되지 못하고 목표가 거부됐다. launch를 강제 종료(-9)하면 Nav2 `lifecycle_manager`와 브리지가 고아로 남는다.
+4. 위를 반영해 `scripts/sim/run_delivery_demo.sh`를 추가했다: 실행마다 새 `data_dir`, launch를 별도 프로세스 그룹으로 띄워 그 그룹만 INT→TERM→KILL로 정리, 기본으로 `ROS_DOMAIN_ID`(101–200)·`GZ_PARTITION`을 실행 전용 값으로 분리(`ISOLATE=0`이면 끔), 종료 후 `summary.txt`에 상태 전이·외형 점수 요약.
+
+**스크립트 검증 (부분)**: `run_delivery_demo.sh`(ROS_DOMAIN_ID=134)로 다시 실행해 대기실 출발까지 위와 같은 시간(52 s)에 진행했다. 이후 이 실행의 `gz sim`이 외부에서 SIGKILL로 종료되고(01:46:37), 01:50:20에 launch와 스크립트 전체가 종료 신호를 받았다. 이 세션의 정리 코드가 보낸 신호가 아니며, 같은 서버의 다른 작업이 이름(`gz sim`, `delivery_demo` 등)으로 프로세스를 일괄 종료한 것으로 추정한다. 스크립트로 끝까지 간 실행은 아직 없다.
+
+**미확인**
+
+- 반복 시행(성공률·시간 분포), 실패 경로(봉투 불일치·대상 미발견·준비 timeout·취소) 시연
+- 첫 경로 계획 지연 원인(planner 첫 요청이 느린지, BT 응답 timeout이 짧은지)
+- 카메라 영상이 없을 때 시작하면 처방 QR 스캔 3회가 대기 없이 즉시 소진되어 `prescription_unreadable:no_image`로 실패한다(재시도 지연 없음). 미수정.
+- 같은 서버에서 시뮬레이션을 동시에 돌릴 때의 격리(`ROS_DOMAIN_ID`·`GZ_PARTITION`)가 끝까지 유지되는지
+

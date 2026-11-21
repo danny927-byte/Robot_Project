@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# 전체 배송 데모 1회: delivery_demo.launch.py → /delivery/start → /delivery/status가 done/failed/cancelled가
+# 되거나 TIMEOUT까지 기록하고, 띄운 프로세스 그룹만 정리한다.
+#
+# 사용 (서버, 저장소 루트에서, colcon build 후):
+#   bash scripts/sim/run_delivery_demo.sh
+#   TIMEOUT=900 WARMUP=45 bash scripts/sim/run_delivery_demo.sh
+#
+# - 실행마다 data/runtime/demo/<타임스탬프>/ 에 launch.log, status.log, data/(배송 DB·참조 외형)를 남긴다.
+#   data_dir을 실행마다 새로 쓰므로 이전 실행의 처방이 duplicate로 거부되지 않는다.
+# - 같은 서버에서 다른 시뮬레이션이 돌면 /scan·/tf·/clock이 섞여 Nav2가 깨진다(2026-11-22 확인).
+#   그래서 기본으로 ROS_DOMAIN_ID와 GZ_PARTITION을 이 실행 전용 값으로 바꾼다. ISOLATE=0이면 끈다.
+#   격리 중에는 다른 터미널의 ros2 명령으로 토픽이 보이지 않는다. 볼 때는 같은 값을 export한다(launch 직후 출력).
+set -u
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WARMUP="${WARMUP:-45}"
+TIMEOUT="${TIMEOUT:-900}"
+OUT="$ROOT/data/runtime/demo/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$OUT"
+
+set +u   # ROS/colcon setup 스크립트는 미정의 변수를 참조한다
+# shellcheck disable=SC1091
+source /opt/ros/jazzy/setup.bash
+if [ -f "$ROOT/ros2_ws/install/setup.bash" ]; then
+  # shellcheck disable=SC1091
+  source "$ROOT/ros2_ws/install/setup.bash"
+else
+  echo "ros2_ws/install/setup.bash 없음: 먼저 colcon build 하세요" >&2
+  exit 1
+fi
+set -u
+export DISPLAY="${DISPLAY:-:0}" LIBGL_ALWAYS_SOFTWARE=1
+
+if [ "${ISOLATE:-1}" = 1 ]; then
+  export ROS_DOMAIN_ID="${ROS_DOMAIN_ID_DEMO:-$(( $$ % 100 + 101 ))}"   # 101-200
+  export GZ_PARTITION="delivery_demo_$$"
+fi
+echo "out=$OUT ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} GZ_PARTITION=${GZ_PARTITION:-}" | tee "$OUT/env.txt"
+
+cd "$ROOT"
+# setsid가 fork할 수 있어 $!는 그룹 id가 아닐 수 있다: 새 셸이 자기 pid(= 새 그룹 id)를 기록한다.
+setsid bash -c 'echo $$ > "$1/pgid"; exec ros2 launch hospital_bringup delivery_demo.launch.py data_dir:="$1/data"' \
+  _ "$OUT" > "$OUT/launch.log" 2>&1 &
+for _ in $(seq 1 20); do [ -s "$OUT/pgid" ] && break; sleep 0.5; done
+LP="$(cat "$OUT/pgid")"
+EP=""
+
+cleanup() {
+  [ -n "$EP" ] && kill "$EP" 2>/dev/null
+  kill -INT -- "-$LP" 2>/dev/null; sleep 15
+  kill -TERM -- "-$LP" 2>/dev/null; sleep 5
+  kill -KILL -- "-$LP" 2>/dev/null
+  echo "남은 프로세스(그룹 $LP): $(pgrep -g "$LP" | wc -l)"
+}
+trap cleanup EXIT
+
+sleep "$WARMUP"
+if ! kill -0 "$LP" 2>/dev/null; then
+  echo "launch가 기동 중 종료됨: $OUT/launch.log 확인" >&2
+  tail -5 "$OUT/launch.log" >&2
+  exit 1
+fi
+
+ros2 topic echo /delivery/status > "$OUT/status.log" 2>&1 &
+EP=$!
+timeout 30 ros2 service call /delivery/start std_srvs/srv/Trigger > "$OUT/start.log" 2>&1
+tail -1 "$OUT/start.log"
+
+START=$SECONDS
+while [ $((SECONDS - START)) -lt "$TIMEOUT" ]; do
+  sleep 10
+  if grep -qE "^state: (done|failed|cancelled)" "$OUT/status.log"; then sleep 5; break; fi
+  if ! kill -0 "$LP" 2>/dev/null; then echo "launch 종료됨" >&2; break; fi
+done
+
+{
+  echo "== 상태 전이 (mission_node)"
+  grep -E '\[delivery_mission\]: \[' "$OUT/launch.log" | sed -E 's/^.*\[([0-9]+)\.[0-9]+\] \[delivery_mission\]: /\1 /'
+  echo "== 외형 비교 (appearance_node)"
+  grep -E '\[appearance\]: (registered|find)' "$OUT/launch.log" | sed -E 's/^.*\[([0-9]+)\.[0-9]+\] \[appearance\]: /\1 /' | cut -c1-160
+  echo "== 결과: $(grep -E '^state: (done|failed|cancelled)' "$OUT/status.log" | head -1) $(grep -A1 -E '^state: (done|failed|cancelled)' "$OUT/status.log" | grep -m1 reason)"
+} | tee "$OUT/summary.txt"
