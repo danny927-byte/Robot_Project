@@ -224,7 +224,7 @@ py_compile 전체, pyflakes(의도적 import 1건 외 경고 없음), package.xm
 2. 서버에서 `colcon build --symlink-install`, 오류 수정. `colcon test`로 core 테스트 재실행.
 3. YOLO26n(실패 시 YOLO11n) ONNX 내보내기 → `weights/`, 출처·버전 기록. `hospital.launch.py`만 띄워 `/perception/debug_image`로 마네킹 검출 확인. 안 되면 사람 모델 교체.
 4. ~~`nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.~~ (2026-11-20 RPP로 완료, 아래 「서버 Nav2 RPP 주행 시험」)
-5. ~~`delivery_demo.launch.py` 전체 흐름 1회~~ (2026-11-22 성공, 아래 「전체 배송 데모 1회」), 이어서 봉투 불일치·대상 미발견 실패 경로 시연.
+5. ~~`delivery_demo.launch.py` 전체 흐름 1회~~ (2026-11-22 성공, 아래 「전체 배송 데모 1회」), ~~이어서 봉투 불일치·대상 미발견 실패 경로 시연~~ (2026-11-22, 아래 「실패 경로 시연과 취소 후 복귀 수정」).
 6. MPPI 설정(`nav2_mppi.yaml`)과 실험 실행기(`experiment_runner`)는 위가 동작한 뒤 추가.
 
 ## 공개 자산 소형 병원 적용 — 2026-11-18
@@ -493,3 +493,26 @@ PY
 - 인계 뒤 `return_home` 주행이 시작됐으나 기록을 `done`에서 끝내고 정리해 복귀 완료는 확인하지 않았다.
 - 종료 시 Python 노드 6개가 `ExternalShutdownException`/`RCLError` traceback을 냈다. 모두 Ctrl-C(SIGINT) 이후이며 배송 중 오류는 없었다.
 - 미확인: 반복 성공률, 실패 경로(봉투 불일치·대상 미발견·취소), 복귀 완료, GUI 모드 동시 실행.
+
+## 실패 경로 시연과 취소 후 복귀 수정 — 2026-11-22
+
+`delivery_demo.launch.py` 기본값으로 실패 상황 3가지를 만들었다. 저장소 파일은 바꾸지 않고 시뮬레이션 쪽에서만 조작했다(`gz service set_pose`, `ros_gz_sim create`). 시작 전에 `/bt_navigator`·`/amcl`이 active가 될 때까지 기다렸다.
+
+| 경우 | 만든 상황 | 끝난 상태 / 이유 | 출발점 복귀 |
+| --- | --- | --- | --- |
+| 봉투 불일치 | 약국 봉투 QR 앞 3 cm에 `package_id: MOCK-PK-999` 봉투 QR 판을 놓음 | `failed` / `bag_mismatch:package_mismatch`(봉투 판독 즉시, 시뮬 75~81 s) | 48 s 뒤 도착(2회) |
+| 대상 미발견 | `to_waiting_room`이 되면 patient_a를 다른 방 (8.0, 1.5)으로 옮김 | 관찰 지점 3곳 × 2바퀴 모두 HOLD(최고 0.243, B·C를 고르지 않음) → `failed` / `target_not_found:below_min_score` | 20 s 뒤 도착 |
+| 취소 | `to_waiting_room` 10 s 뒤 `/delivery/cancel` | `cancelled` / `operator` | 수정 전 4회 모두 복귀 안 함 → 수정 후 2회 모두 36 s 뒤 도착 |
+
+**취소 후 복귀 안 함 — 원인과 수정 (`delivery_mission/mission_node.py`)**
+
+- 증상: 취소하면 상태 머신이 `CancelNavigation`과 `Navigate(return_home)`을 연달아 내보낸다. 노드는 이전 목표에 `cancel_goal_async()`를 보내고 곧바로 새 목표를 보냈고, `bt_navigator` 로그에는 취소("Goal canceled")만 남고 복귀 목표의 "Begin navigating"이 없었다.
+- 원인: `bt_navigator`는 취소 요청에 바로 응답하지만 실제 취소는 그 뒤에 끝난다. 그사이에 도착한 새 목표가 이전 목표와 함께 종료됐다. 취소 응답만 기다리게 한 1차 수정도 같은 결과였다. 봉투 불일치·대상 미발견은 실패 시점에 진행 중인 주행이 없어 드러나지 않았다.
+- 수정: 이전 목표의 결과(종료)가 온 뒤에 새 목표를 보낸다. 결과가 `cancel_wait_s`(기본 5 s) 안에 오지 않으면 그대로 보낸다. "더 새 목표가 왔으면 보내지 않는다" 확인에는 노드가 기억한 마지막 목표 번호를 쓴다(상태 머신의 `active_nav_tag`는 `failed`·`cancelled`에서 비어 있어 복귀 목표가 막혔다). 복귀 목표의 핸들도 저장해 이후 취소가 닿게 했다.
+- 확인: `delivery_mission` 테스트 21개 통과. 수정 후 취소 2회 모두 복귀, 봉투 불일치 복귀 유지, 정상 전체 흐름 1회 `done`(obs_2 MATCH, 시뮬 약 128 s).
+
+**함께 본 문제(미수정)**
+
+- Nav2 준비 전 시작: 미션 노드는 Nav2 서버를 2 s만 기다리고 1회 재시도한다. launch 직후 `/delivery/start`를 부르면 `nav_failed:pharmacy:nav2_unavailable` 또는 `rejected`로 바로 실패했다(2회).
+- 위치 추정 시작 실패: 8회 launch 중 1회 `map_server` 상태 전환 응답이 시간 초과되어 AMCL이 active가 되지 않았고 `map` 좌표계가 생기지 않아 Nav2가 2분 넘게 준비되지 않았다.
+- 미확인: 반복 성공률, 다른 시점(약국 대기 중·접근 중)의 취소, 조제 거절·처방 중복 경로.
