@@ -53,6 +53,20 @@ class ParseTests(unittest.TestCase):
         dets = parse_output(out, self.lb, 640, 480)
         self.assertEqual([d.bbox for d in dets], [(100.0, 100.0, 200.0, 300.0)])
 
+    def test_box_inside_larger_person_box_dropped(self):
+        # Full body plus an extra upper-body box of the same person (IoU ~0.35, NMS keeps both),
+        # a second person beside them, and a person half-overlapping the first.
+        out = np.array([[[221, 172, 322, 524, 0.86, 0],     # full body
+                         [222, 173, 322, 297, 0.66, 0],     # upper body inside it -> dropped
+                         [454, 172, 558, 524, 0.80, 0],     # another person
+                         [280, 172, 380, 524, 0.70, 0]]],   # overlaps ~42% of its area -> kept
+                       np.float32)
+        dets = parse_output(out, self.lb, 640, 480)
+        self.assertEqual(len(dets), 3)
+        self.assertNotIn(0.66, [round(d.score, 2) for d in dets])
+        kept_all = parse_output(out, self.lb, 640, 480, max_contained=0.0)
+        self.assertEqual(len(kept_all), 4)
+
     def test_bad_shape(self):
         with self.assertRaises(ValueError):
             parse_output(np.zeros((2, 2, 2, 2)), self.lb, 640, 480)
