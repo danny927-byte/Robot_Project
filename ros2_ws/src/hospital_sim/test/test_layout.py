@@ -52,9 +52,9 @@ class LayoutTests(unittest.TestCase):
 
     def test_public_models_replace_primitive_people_and_furniture(self):
         world = gw.world_sdf(self.layout)
-        self.assertIn("patient_blue_black", world)
-        self.assertIn("patient_red_black", world)
-        self.assertIn("patient_blue_light", world)
+        self.assertIn("patient_green", world)
+        self.assertIn("patient_red", world)
+        self.assertIn("patient_yellow", world)
         self.assertIn("nursesstation", world)
         self.assertNotIn("head_vis", world)
         self.assertNotIn("<render_engine>ogre2", world)

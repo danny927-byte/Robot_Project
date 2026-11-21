@@ -223,7 +223,7 @@ py_compile 전체, pyflakes(의도적 import 1건 외 경고 없음), package.xm
 1. 서버에서 단계 C-1 측정(`scripts/measure_camera_test.sh`) → 카메라 해상도·주기 확정.
 2. 서버에서 `colcon build --symlink-install`, 오류 수정. `colcon test`로 core 테스트 재실행.
 3. YOLO26n(실패 시 YOLO11n) ONNX 내보내기 → `weights/`, 출처·버전 기록. `hospital.launch.py`만 띄워 `/perception/debug_image`로 마네킹 검출 확인. 안 되면 사람 모델 교체.
-4. `nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.
+4. ~~`nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.~~ (2026-11-20 RPP로 완료, 아래 「서버 Nav2 RPP 주행 시험」)
 5. `delivery_demo.launch.py` 전체 흐름 1회, 이어서 봉투 불일치·대상 미발견 실패 경로 시연.
 6. MPPI 설정(`nav2_mppi.yaml`)과 실험 실행기(`experiment_runner`)는 위가 동작한 뒤 추가.
 
@@ -238,3 +238,236 @@ ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX�
 리뷰에서 QR 뒷판의 전면 가림과 초기 처방 QR의 화각 밖 잘림을 발견했습니다. 뒷판을 QR 뒤로 옮기고 처방 QR을 y=1.1 m, 크기 0.45 m로 조정했습니다. 실제 생성 payload의 모듈 수와 카메라의 0.10 m 오프셋을 사용해 네 모서리 화각·모듈당 3px 이상을 검증했습니다. 두 문제 모두 수정 전 테스트 실패와 수정 후 통과를 확인했습니다.
 
 서버 ROS 빌드, 모델 렌더링, 실제 사람 검출 및 전체 항법 실행은 아직 하지 않았습니다. 이 Mac에는 ros2/colcon/gz 명령이 없습니다. 로컬 검증 성공은 서버 성공을 뜻하지 않습니다.
+
+## 서버 Gazebo 사람 탐지 ONNX 검증 — 2026-11-20
+
+기준은 `feature/delivery-flow`의 `ffeec66`이다. Ubuntu 24.04.4, Python 3.12.3, i9-7960X에서 서버 기본 OpenCV 4.6.0과 NumPy 1.26.4를 사용했다. 탐지 대상은 COCO 80개 클래스 중 `person=0`이다.
+
+### 모델 출처와 병원 특화 후보
+
+- Ultralytics YOLO26n과 YOLO11n은 COCO 사전학습 모델이다. [YOLO26n 체크포인트(v8.4.0)](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.pt), [YOLO11n 체크포인트(v8.3.0)](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt), [COCO 클래스 매핑](https://github.com/ultralytics/ultralytics/blob/v8.4.0/ultralytics/cfg/datasets/coco.yaml), [Ultralytics AGPL-3.0 라이선스 안내](https://www.ultralytics.com/license)
+- Wardy M01 v1.0.0은 `best.pt`를 공개했고, 단일 `person` 클래스와 640×640 입력을 명시한다. 학습 설정은 YOLO11n과 로컬 `person_dataset` 경로를 가리킨다. 학습 이미지 출처, 체크포인트의 클래스 번호와 ONNX 출력, 재사용 조건은 확인되지 않았다. 모델 카드 라이선스는 `other`로 표시된다. MedPreceptAI도 `obj.pt`를 공개했으나 학습 데이터와 출력 명세, 구체적인 재사용 조건을 확인할 수 없었다. [Wardy 모델 카드](https://huggingface.co/jjm15955/wardy-m1-person-detector), [Wardy 학습 설정](https://huggingface.co/jjm15955/wardy-m1-person-detector/blob/ef0eeb8138c3f76c90c32e0e9e4d00e69dcc7ce7/training_args.yaml), [MedPreceptAI 모델 카드](https://huggingface.co/waqas69/medpreceptai-models)
+- HIOD는 병원 실내 이미지 4,417장과 `staff`, `patient`, `visitor`, `person` 등을 포함한 56개 라벨을 기술한다. 데이터는 학술 연구용 신청이 필요하며, 안내의 YOLOv6 명령은 공개 기본 가중치나 직접 학습한 가중치를 사용한다. HIOD 학습 체크포인트는 확인하지 못했다. LookDeep 논문은 병원 영상으로 미세조정한 YOLOv4와 `person`, `bed`, `chair`를 설명한다. 공개 저장소의 CC0-1.0 표시는 연구 데이터 저장소에 해당하며 탐지 가중치는 확인하지 못했다. [HIOD](https://github.com/Wangmmstar/Hospital_Scene_Data), [LookDeep 논문](https://www.frontiersin.org/journals/imaging/articles/10.3389/fimag.2025.1547166/full), [LookDeep 데이터 저장소](https://github.com/lookdeep/ai-norms-2024)
+- UB Robotics의 AGPL-3.0 모델은 병원·창고·사무실의 Isaac Sim 렌더로 학습되었다. 640×640 ONNX는 클래스 0 `person_lying_vest`와 클래스 1 `distractor`, opset 17, 출력 `(1, 6, 8400)`이다. 1280×1280 단일 클래스 버전의 출력은 `(1, 5, 33600)`이다. 서 있는 Gazebo 인물을 대상으로 하는 이번 비교에서 제외했다. [UB Robotics 모델 카드](https://huggingface.co/ubr-physical-ai/rescue-target-yolo26n)
+
+### 내보내기와 OpenCV 4.6 호환 처리
+
+서버의 임시 가상환경에서 Python 3.12.3, Ultralytics 8.4.0, PyTorch 2.8.0+cpu, torchvision 0.23.0+cpu, ONNX 1.17.0, onnxslim 0.1.71, NumPy 1.26.4, opencv-python 4.11.0.86을 사용했다. 검증에는 서버 기본 OpenCV 4.6.0을 사용했다. 시스템 패키지 설치나 sudo는 필요하지 않았다.
+
+두 모델 모두 고정 배치 1, FP32, ONNX opset 12로 내보냈다. YOLO26n은 이 버전의 Ultralytics에서 one-to-many 헤드로 내보내고 기존 `detector.py`의 NMS를 사용했다. 원본 내보내기는 두 모델 모두 `readNetFromONNX`가 성공했으나 `forward()`가 `/model.23/Mul_2`의 stride 브로드캐스트에서 `shape_utils.hpp:170` assertion으로 중단됐다. stride의 동일한 값을 4개 좌표 축에 명시적으로 복제한 뒤 ONNX 검증과 OpenCV 4.6 추론이 통과했다. 서버에 배치한 파일을 원본 그래프의 중간 텐서와 비교했을 때 박스 좌표는 정확히 일치했고, 클래스 점수 최대 절대 차이는 모델별로 2.9802322e-08이었다.
+
+아래를 공식 `.pt` 두 파일이 있는 내보내기 환경에서 실행한다. 배포할 파일은 `*-opencv46.onnx`이며, 서버의 `weights/`에 복사할 때 각각 `yolo26n.onnx`, `yolo11n.onnx`를 사용한다.
+
+```bash
+YOLO_AUTOINSTALL=False python - <<'PY'
+from pathlib import Path
+
+import numpy as np
+import onnx
+from onnx import numpy_helper
+from ultralytics import YOLO
+
+for name in ('yolo26n', 'yolo11n'):
+    model = YOLO(f'{name}.pt')
+    head = model.model.model[-1]
+    if head.end2end:
+        del head.one2one_cv2
+        del head.one2one_cv3
+    assert not head.end2end and model.names[0] == 'person'
+    source = Path(model.export(
+        format='onnx', imgsz=640, batch=1, dynamic=False, half=False,
+        simplify=True, opset=12, nms=False, device='cpu',
+    ))
+    graph = onnx.load(source)
+    mul = next(n for n in graph.graph.node if n.name == '/model.23/Mul_2')
+    stride = next(x for x in graph.graph.initializer if x.name == mul.input[1])
+    values = numpy_helper.to_array(stride)
+    assert mul.op_type == 'Mul' and values.shape == (1, 8400)
+    expanded = np.broadcast_to(values, (1, 4, 8400)).copy()
+    stride.CopyFrom(numpy_helper.from_array(expanded, stride.name))
+    onnx.checker.check_model(graph)
+    onnx.save(graph, source.with_stem(f'{name}-opencv46'))
+PY
+```
+
+| 파일 | SHA-256 |
+| --- | --- |
+| 공식 `yolo26n.pt` | `9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef` |
+| 공식 `yolo11n.pt` | `0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1` |
+| 서버 `weights/yolo26n.onnx` | `7fd2001ef647f17ee736aa37522e30e979987d7dd5bf5a4c9beb96690357f631` |
+| 서버 `weights/yolo11n.onnx` | `5aab8b331155270401f6b6bdcc7b9eb6c10ba60fe62eb4e1bd58096addda8c48` |
+
+내보내기 파일의 메타데이터에 생성 시각 등이 포함될 수 있다. 해시는 이번에 검증한 파일의 식별값이다.
+
+### Gazebo RGB 실측
+
+서버에서 이미 실행 중이던 `hospital_small` headless 세션의 `/camera/image`를 읽었다. ROS 센서 QoS로 `camera_optical_frame`의 640×480 BGR 프레임 20장을 시뮬레이션 시간 0.3초 간격으로 저장했다. 출발점 시야에 서 있는 인물 한 명이 보였으며 PNG 20장의 SHA-256은 동일했다. 이 표는 같은 시야에서의 탐지와 지연 측정이다. 탐지 입력에는 카메라 영상만 사용했다.
+
+서버에서 프레임을 재생해 OpenCV DNN 기본 CPU 설정(32 스레드)과 프로젝트 `OnnxPersonDetector`의 기본값(conf 0.4, NMS IoU 0.5)을 적용했다. 첫 출력 확인과 워밍업 4회 후, 이미지 읽기와 ROS 수신을 제외한 `detect()` 전체의 벽시계 시간을 20회 측정했다. 두 모델 모두 입력 `(1, 3, 640, 640)` FP32에서 출력 `(1, 84, 8400)` FP32를 반환했다. 좌표는 원본 영상에서의 `(x1, y1, x2, y2)` 픽셀이다.
+
+| 모델 | 로드 (ms) | 사람 검출 프레임 | 박스 | 점수 | p50 (ms) | p95 (ms) |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| YOLO26n | 64.498 | 20/20 | (124.99514389038086, 80.42608642578125, 237.40985488891602, 462.77557373046875) | 0.9011507034301758 | 105.396 | 112.106 |
+| YOLO11n | 64.417 | 20/20 | (125.48751449584961, 82.09100341796875, 236.5683937072754, 461.44537353515625) | 0.8532415628433228 | 82.391 | 87.055 |
+
+기본 경로는 `weights/yolo26n.onnx`다. YOLO11n을 사용하려면 ROS 및 워크스페이스 환경을 source한 터미널에서 `ros2 launch hospital_bringup delivery_demo.launch.py model_path:=$HOME/Robot_Project/weights/yolo11n.onnx`로 지정한다. 백업 후보는 이 한 시야에서 CPU 지연이 더 낮았다.
+
+이미 주행 환경이 실행 중이어서 로봇 위치를 변경하지 않았다. 대기실 쪽 두 명, 거리·각도·가림 변화, ROS 서비스에서의 외형 등록·재매칭, 전체 배송과 동시 실행 성능, 병원 특화 가중치 비교는 미검증이다.
+## 서버 Nav2 RPP 주행 시험 — 2026-11-20
+
+서버(Ubuntu 24.04.4, ROS 2 Jazzy, Gazebo Sim 8.15)에서 `feature/delivery-flow`의 월드와 Nav2를 처음 실제로 돌렸다. 공개 자산은 `prepare_assets.py`로 준비했다(`assets/cache/` 13 MB, `models/public_assets/` 18 MB, 둘 다 Git 제외).
+
+**변경 (PR #6, #7)**
+
+- PR #6: `hospital_bringup/config/nav2_rpp.yaml` 추가(`nav2_dwb.yaml`에서 `controller_server.FollowPath`만 Regulated Pure Pursuit로 교체, 속도 한계 동일 vx 0.26 m/s·wz 1.0 rad/s). `nav2.launch.py`·`delivery_demo.launch.py` 기본값을 RPP로 변경. DWB 설정은 비교용으로 유지.
+- PR #7: `delivery_bot` 앞쪽 캐스터 추가(x=+0.14, 뒤 캐스터와 대칭).
+
+**첫 시험 실패와 원인**
+
+- 실행: `hospital.launch.py scenario:=false` + `nav2.launch.py`, 목표 대기실 → 약국 → 출발점.
+- 결과: 약 2 m 이동 뒤 세 목표 모두 ABORTED(경로 계획 실패 "Failed to create plan", 오류 코드 208).
+- 원인: 캐스터가 뒤에만 있어 로봇이 앞으로 기울었다(Gazebo pitch 0.299 rad ≈ 17°). 높이 0.25 m 라이다가 바닥을 맞아 `/scan` 정면 0.81 m, ±30° 0.94 m, ±60° 1.6 m(= 0.25/tan 0.299 / cos θ)로 가짜 장애물을 만들었고, costmap에 쌓여 로봇이 갇혔다.
+
+**캐스터 수정 후 결과** (Nav2 한 개, RTF 1.0, `/scan` 9.8 Hz)
+
+| 목표 | 결과 | 시뮬 시간 | 이동 거리 | 위치 오차(AMCL) | 방향 오차 |
+| --- | --- | --- | --- | --- | --- |
+| 대기실 (3.25, 4.0) | SUCCEEDED | 16.2 s | 3.60 m | 0.158 m | 0.33 rad |
+| 약국 (10.6, 7.1) | SUCCEEDED | 38.5 s | 9.16 m | 0.128 m | 0.28 rad |
+| 출발점 (0.5, 1.5) | SUCCEEDED | 54.7 s | 12.44 m | 0.109 m | 0.33 rad |
+
+- 정지·주행 중 pitch 0.000. 출발점 도착 뒤 AMCL (0.59, 1.56), Gazebo 실제 위치 (0.63, 1.55): 차이 약 4 cm.
+- 오차는 도착 직후 AMCL로 잰 값이라 goal checker 허용치(0.15 m, 0.25 rad)를 조금 넘는 값이 있다. 도착 판정 뒤 AMCL 갱신 차이로 보이나 확인하지 않았다.
+- 점검 스크립트는 `scripts/sim/`에 있다: `nav_goals.py`(NavigateToPose 목표를 차례로 보내고 결과·시간·오차를 출력, 이 표를 만든 스크립트), `scan_peek.py`(`/scan` 주요 각도 거리), `grab_frame.py`(RGB·depth 한 장씩 PNG 저장). `nav_goals.py`의 목표 좌표는 `hospital_layout.yaml`의 `locations`를 고정값으로 옮긴 것이라 배치를 바꾸면 함께 고친다.
+
+**렌더링 확인**
+
+- 월드는 `render_engine=ogre`, `gz sim -s`(서버만)와 `DISPLAY=:0`에서 카메라·라이다가 동작했다.
+- `headless:=false`(`gz sim` GUI 포함)는 GUI가 기본 OGRE2를 써서 Mesa(`libgallium`)에서 segfault했다. GUI는 별도로 `gz sim -g --render-engine-gui ogre`로 띄우면 동작했다(서버 데스크톱에서 확인). (2026-11-21 `hospital.launch.py`의 GUI 경로에 `--render-engine-gui ogre`를 넣어 해결, 아래 「Gazebo GUI 렌더러 지정」)
+- 같은 Nav2를 두 번 띄우면(노드 이름 중복) `unknown goal response`, `invalid status value`로 목표가 중단된다. Nav2는 하나만 띄운다.
+
+**미실행·미확인**
+
+- 사람 이동 시나리오(`scenario:=true`), `delivery_demo.launch.py` 전체 흐름, YOLO 사람 검출(가중치 없음)
+- 반복 시행·DWB와 비교, 경사·턱에서 4점 접지(바퀴 2 + 캐스터 2) 영향
+- `delivery_mission` QR 왕복 테스트 1건 실패(OpenCV 4.6, 140자 payload를 모듈 6 px·여백 없이 만들면 디코딩 실패) 미수정
+
+## 서버 Gazebo 렌더링 영상 QR 읽기 — 2026-11-20
+
+`hospital.launch.py scenario:=false`(render_engine ogre, 640x480 rgb8, 소프트웨어 렌더링)와 Nav2 RPP를 띄우고, `scripts/sim/grab_frame.py`로 저장한 카메라 영상을 `delivery_mission.core.qr.decode_qr`로 읽었다.
+
+| 위치 | 로봇 자세(Gazebo) | 결과 | 영상 속 QR 크기 |
+| --- | --- | --- | --- |
+| 접수(home) | (0.63, 1.55), yaw -0.17 | 처방 QR 디코딩 성공, payload 일치 | 약 152x160 px |
+| 약국(Nav2 목표 (10.6, 7.1, 1.571)) | (10.65, 7.05), yaw 1.39 | 봉투 QR 디코딩 성공, payload 일치 | 약 202x200 px, 영상 왼쪽 아래 가장자리 근처 |
+
+- 접수 영상에는 patient_a(파랑 상의·검정 하의)와 처방 QR이 함께 보였다. 텍스처 좌우 반전은 없었다.
+- 약국 도착 자세가 목표보다 yaw 0.18 rad 덜 돌아 QR이 화면 가장자리에 걸렸지만 읽혔다.
+
+**QR 왕복 테스트 실패 수정**
+
+- 증상: OpenCV 4.6에서 `test_encode_decode_roundtrip`이 실패했다. 140자 처방 payload를 모듈당 6·7 px, 여백 없이 꽉 찬 영상으로 만들면 검출(detect)은 되지만 디코딩이 실패했다. 3·4·5·8·10·12 px과 96자 봉투 payload는 성공했다. 영상 둘레에 흰 여백을 붙이면 모든 크기에서 성공했다.
+- 수정: `decode_qr`가 아무것도 읽지 못하면 흰 여백(짧은 변의 1/10, 최소 16 px)을 붙여 한 번 더 시도한다. QR이 화면 가장자리에 걸린 실제 카메라 영상에도 같은 효과를 기대하지만, 실패 사례를 렌더링 영상으로 재현해 보지는 않았다.
+- 결과: `colcon test` 6개 패키지 61개 테스트 모두 통과(delivery_mission 실패 1건 해소). 위 두 렌더링 영상도 수정 뒤 다시 읽힌다.
+
+**미확인**
+
+- 다른 거리·각도, 사람이 QR을 가리는 경우, 반복 시행
+
+**`/delivery/scan_qr` 서비스 경로 — 2026-11-21**
+
+`hospital.launch.py scenario:=false`와 `qr_scanner_node`(`use_sim_time:=true`)만 띄우고 `ros2 service call /delivery/scan_qr`로 확인했다. Nav2는 띄우지 않았고, 약국 앞 자세는 `gz service .../set_pose`로 로봇을 옮겨 만들었다(센서 점검용 배치이며 인식 입력에는 쓰지 않음).
+
+| 로봇 자세(Gazebo) | `expected_kind` | 결과 |
+| --- | --- | --- |
+| 접수 (0.5, 1.5), yaw 0 | `prescription` | `found=True`, `reason=ok`, 처방 payload 1개 |
+| 접수 | `bag` | `found=False`, `reason=wrong_kind` |
+| 접수 | `""`(전부) | `found=True`, `reason=ok`, 처방 payload 1개 |
+| 약국 (10.6, 7.1), yaw 1.571 | `bag` | `found=True`, `reason=ok`, 봉투 payload 1개 |
+| 약국 | `prescription` | `found=False`, `reason=wrong_kind` |
+
+- 두 payload 모두 `prescription_id=MOCK-RX-001`, `package_id=MOCK-PK-001`로 같은 배송을 가리킨다.
+- `qr_scanner_node`를 Ctrl-C(SIGINT)로 끄면 `rclpy.executors.ExternalShutdownException` traceback을 내고 종료 코드 1로 끝난다(`main`이 `KeyboardInterrupt`만 잡음). 동작에는 영향이 없고 수정하지 않았다.
+- `stale_image`, `no_image` 경로와 Nav2로 도착한 실제 자세에서의 서비스 호출은 확인하지 않았다(Nav2 도착 자세의 영상 디코딩은 위 표에서 확인).
+
+## Gazebo GUI 렌더러 지정 — 2026-11-21
+
+- 원인: 월드의 `<render_engine>ogre</render_engine>`는 센서(카메라·라이다)에만 적용되고, GUI 창은 따로 렌더러를 고르며 기본값이 OGRE2다(`gz sim --help`). 서버에서 OGRE2는 Mesa `libgallium`에서 segfault한다.
+- 수정: `hospital_sim/launch/hospital.launch.py`의 `headless:=false` 경로를 `gz sim -r -v 2 --render-engine-gui ogre <world>`로 바꿨다. `headless:=true`(기본, `gz sim -s`)는 그대로다.
+- 서버 확인(데스크톱 세션 `DISPLAY=:0`, `LIBGL_ALWAYS_SOFTWARE=1`, `scenario:=false`): GUI 창과 서버가 segfault 없이 떴고 로봇 생성 성공. GUI를 띄운 상태에서 `/camera/image` 8.0 Hz, `/scan` 9.8 Hz, RTF 1.00(GUI 없을 때 카메라 약 9.2 Hz).
+- 로그에 Qt `Binding loop detected` 경고가 많이 나오지만 동작에는 영향이 없었다.
+- 미확인: GUI를 띄운 채 Nav2 주행·전체 데모 실행, 장시간 실행. `camera_test.launch.py`는 GUI 경로가 없어 바꾸지 않았다.
+
+## 대기실 인물 사람 탐지 — 2026-11-22
+
+`hospital.launch.py scenario:=false`(ogre, 640x480 rgb8)를 띄우고 로봇을 `hospital_layout.yaml`의 관찰 지점 3곳에 대기실 방향(yaw 1.571)으로 놓은 뒤, `scripts/sim/grab_frame.py`로 저장한 RGB 한 장에 `OnnxPersonDetector`(기본 conf 0.4, NMS IoU 0.5)를 모델별로 10회 돌렸다. 로봇 배치는 `gz service .../set_pose`로 했다(센서 점검용, 검출 입력은 카메라 영상만). 대기실 인물은 patient_b(빨강 상의·검정 하의, (1.5, 9.0))와 patient_c(파랑 상의·밝은 하의, (3.5, 9.0))다.
+
+| 관찰 지점 | 화면 속 인물 | YOLO26n 검출·점수·p50 | YOLO11n 검출·점수·p50 |
+| --- | --- | --- | --- |
+| obs_1 (2.5, 6.0) | B(왼쪽), C(오른쪽) | 2명, 0.88 / 0.91, 98 ms | 2명, 0.86 / 0.87, 76 ms |
+| obs_2 (4.5, 6.0) | C(왼쪽 가장자리) | 1명, 0.72, 98 ms | 1명, 0.84, 71 ms |
+| obs_3 (3.5, 5.8) | C(가운데) | 1명, 0.84, 106 ms | 1명, 0.89, 70 ms |
+
+- 보이는 인물을 모두 검출했고, 의자 등 다른 물체의 오검출은 없었다. 박스는 머리부터 발까지 전신을 감쌌다(인물까지 depth 약 3.0~3.9 m).
+- 출발점 시야(PR #9)와 같이 YOLO11n이 약 25~30 ms 빨랐다.
+- 공개 자산 인물의 상의는 단색이 아니다. 빨강·파랑 부분 사이에 보라색 가로 줄무늬와 허리의 갈색 띠가 넓게 있다. 색 히스토그램 비교에서 이 공통 색이 B·C 구분 차이를 줄일 수 있으므로 외형 재매칭 시험에서 먼저 확인한다.
+- 미확인: 인물끼리 가림, 더 먼 거리·비스듬한 각도, 외형 등록·재매칭 서비스, Gazebo·Nav2 동시 실행 중 처리 속도, 반복 시행.
+
+## 단색 옷과 외형 등록·재매칭 — 2026-11-22
+
+**처음 상태(공개 자산 그대로)의 재매칭 실패**
+
+- 접수에서 patient_a(파랑 상의·검정 하의)를 `/perception/register_appearance`로 등록(상의·하의 유효)한 뒤 patient_a를 대기실 좌석 (5.5, 9.0)으로 옮기고(`gz service set_pose`, `scenario_node` 대체) 관찰 지점 3곳에서 `/perception/find_target`을 호출했다. 검출기는 YOLO26n, `target_frame:=odom`(Nav2 없이 시험).
+- A가 보이지 않는 obs_1·obs_3에서는 모두 HOLD(최고 0.49·0.51)로 다른 사람을 고르지 않았다. A와 C가 함께 보이는 obs_2에서도 HOLD(A 0.592 < `min_score` 0.6, 1·2위 차이 0.069 < 0.1).
+- 원인: 공개 자산의 높이 구간 재색칠이 원래 텍스처의 보라 줄무늬와 갈색 허리띠를 남겼고, A와 C가 같은 파랑 상의라 상의 점수가 C 0.716 > A 0.661로 뒤집혔다.
+
+**수정: 텍스처 색 기준 단색 옷**
+
+- `scripts/prepare_assets.py`: `MaleVisitor.png`에서 각 면의 UV 중심 색으로 티셔츠(보라, H≈130)와 바지(카키, H≈15·S≈80·V≈115)를 골라 `clothing_upper`/`clothing_lower`로 바꾼다. 피부·머리·신발·휴대폰은 원래 텍스처를 유지한다. 반팔 티셔츠·칠부 바지 모양이라 팔과 종아리는 피부색이다.
+- 상의와 하의를 같은 색으로 칠한다: patient_a 초록 `patient_green`(0.10, 0.65, 0.15), patient_b 빨강 `patient_red`(0.85, 0.10, 0.10), patient_c 노랑 `patient_yellow`(0.90, 0.80, 0.10). `hospital_layout.yaml`의 `asset`·`upper`·`lower`와 월드를 함께 바꿨고, 둘이 맞는지 `test_patient_variants_match_layout`으로 확인한다.
+- 자산은 `prepare_assets.py --offline`으로 캐시에서 다시 만들고 `hospital_sim`을 다시 빌드해야 한다.
+
+**수정 후 재매칭 결과** (검출기 YOLO11n, 같은 절차)
+
+| 관찰 지점 | 화면 속 인물 | 판정 | 최고 점수 / 1·2위 차이 |
+| --- | --- | --- | --- |
+| obs_1, A 이동 전 | B(빨강), C(노랑) | HOLD | 0.098 / 0.001 |
+| obs_1, A 이동 후 | B, C | HOLD | 0.098 / 0.001 |
+| obs_2 | C, A(초록) | **MATCH (A)** | 0.604 / 0.504 |
+| obs_3 | C | HOLD | 0.100 / – |
+
+- 같은 지점 2회 호출 결과는 같았다. 다른 사람의 점수는 0.08~0.13으로 떨어져 구분 차이가 0.07 → 0.50으로 커졌다.
+- 본인 점수는 0.604로 기준 0.6을 겨우 넘는다(상의 0.673, 하의 0.500). 색상(H 60~69 비율 72~74%)과 채도(S 중앙값 215·216)는 같고, 밝기가 접수 V 중앙값 116 → 대기실 147로 달라 `val_bins` 8개 히스토그램이 갈렸다. 하의 영역에는 의자·벽이 일부 섞인다. 조명이 조금만 달라져도 HOLD로 떨어질 수 있으므로 특징(밝기 영향, 영역)을 개발 장면에서 조정할지 결정이 필요하다.
+- YOLO26n은 단색 옷 인물을 접수 화면에서 전신 박스(0.86)와 상반신 박스(0.66) 두 개로 검출해 등록이 `multiple_people:2`로 거부됐다. 두 박스의 IoU가 약 0.35라 NMS(0.5)로 지워지지 않는다. YOLO11n은 한 개(0.90)만 냈다. 이번 재매칭 결과는 YOLO11n 기준이다.
+
+**기타**
+
+- `test_layout.py::test_qr_textures_decode`는 서버 OpenCV 4.6에서 커밋된 처방 QR 텍스처(636 px, 모듈 12 px)를 읽지 못해 실패한다. 이번 변경 전 `feature/delivery-flow`에서도 같게 실패했고, 같은 이유로 `generate_world.py`가 QR 단계에서 멈춘다(월드·지도는 그 전에 쓰인다). 미수정.
+- 미확인: Nav2로 도착한 자세에서의 재매칭, `map` 좌표계 위치 결과, 인물 가림·거리·각도 변화, 반복 시행, `scenario:=true` 실제 흐름.
+
+**밝기 구간 조정 (`val_bins` 8 → 2)**
+
+- 원인 확인: 본인(A) 상의 영역의 색 픽셀은 접수·대기실 모두 H=63에 몰려 있어 색상 히스토그램은 같았다. 차이는 영역에 섞인 벽(무채색) 픽셀(13~15%)의 밝기였다. 접수 벽은 V 160~191 구간, 대기실 벽은 V 192~223 구간에 들어가 `val_bins` 8개 히스토그램이 서로 다른 칸으로 갈렸다.
+- 저장 프레임으로 `side_margin`(0.15~0.30)과 `val_bins`(8·4·2·1)을 비교했다(YOLO11n 박스, 등록 = 접수 프레임). `val_bins` 2(어두움 <128 / 밝음)만 바꿔도 본인 0.604 → 0.883, 다른 사람 최고 0.100 → 0.187, 본인-타인 차이 0.504 → 0.696이었다. `val_bins` 1은 검정과 흰색을 구분하지 못하므로 쓰지 않았고, 영역 폭은 그대로 두었다.
+- `config/appearance_features.yaml`과 `FeatureConfig` 기본값의 `val_bins`를 2로 바꿨다(두 값이 같아야 한다는 테스트가 있음). 특징 버전이 바뀌므로 이전 버전으로 저장한 등록 특징은 비교하지 않고 거부된다.
+- 단위 테스트 `patient_perception` 28개 통과.
+
+**조정 후 Gazebo 재매칭** (YOLO11n, 같은 절차)
+
+| 관찰 지점 | 화면 속 인물 | 판정 | 최고 점수 / 1·2위 차이 |
+| --- | --- | --- | --- |
+| obs_1, A 이동 전 | B, C | HOLD | 0.187 / 0.002 |
+| obs_1, A 이동 후 | B, C | HOLD | 0.187 / 0.002 |
+| obs_2 | C, A | **MATCH (A)** | 0.883 / 0.697 |
+| obs_3 | C | HOLD | 0.177 / – |
+
+- MATCH 때 depth와 TF로 계산한 위치는 `valid=True`, `odom` 좌표 (2.89, -0.93)이었다. 로봇을 `set_pose`로 옮겨 `odom`이 실제 위치를 모르므로 절대 좌표는 의미가 없지만, 로봇 기준 앞 약 3.0 m·오른쪽 약 1.0 m로 실제 배치(로봇 (4.5, 6.0) 북향, A (5.5, 9.0))와 맞는다.
+- 한 장면(개발 장면)에서 고른 값이다. 다른 조명·거리에서 다시 확인해야 한다.
+
+## 사람 박스 안의 중복 박스 제거 — 2026-11-22
+
+- 문제: YOLO26n이 단색 옷 인물을 전신 박스(0.86)와 상반신 박스(0.66)로 두 번 검출했다. 두 박스의 IoU가 약 0.35라 NMS(0.5)로 지워지지 않았고, 접수 등록이 `multiple_people:2`로 거부됐다.
+- 수정: `patient_perception/core/detector.py`에 `drop_contained`를 추가했다. NMS 뒤에 넓이가 큰 박스부터 남기고, 자기 넓이의 80% 이상이 이미 남긴 더 큰 박스 안에 들어가는 박스는 버린다(`max_contained`, 0이면 끔). end-to-end 출력에도 같이 적용된다.
+- 단위 테스트: 전신 안의 상반신 박스는 제거, 옆 사람과 넓이의 약 42%만 겹치는 사람은 유지, `max_contained=0`이면 4개 모두 유지. `patient_perception` 테스트 29개 통과.
+- Gazebo(YOLO26n, 앞 절과 같은 절차): 접수 등록 성공, obs_2 MATCH 0.882(차이 0.696), A가 없는 obs_1·obs_3은 HOLD(최고 0.188·0.178). YOLO11n 결과와 같다.
+- 주의: 한 사람이 다른 사람 앞에 서서 뒤 사람 박스의 80% 이상을 가리면 뒤 사람 박스가 지워질 수 있다. 등록은 사람 1명만 보일 때 하므로 이 경우 "1명"으로 잘못 판단할 수 있다. 가림 장면은 아직 시험하지 않았다.

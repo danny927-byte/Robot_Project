@@ -40,13 +40,33 @@ class PublicAssetTests(unittest.TestCase):
                     pa.unpack(buf.getvalue(), Path(d))
                 self.assertFalse((Path(d) / 'escape').exists())
 
-    def test_garments_preserve_original_skin_and_phone(self):
-        obj = 'v 0 0 0.5\nv 0.1 0 0.5\nv 0 0.1 0.5\nv 0 0 1.15\nv 0.1 0 1.15\nv 0 0.1 1.15\nv 0 0 1.65\nusemtl MaleVisitor\nf 1 2 3\nf 4 5 6\nf 4 6 7\nusemtl Phone\nf 4 5 6\n'
-        changed = pa.garments(obj)
-        self.assertIn('usemtl clothing_lower\nf 1 2 3', changed)
-        self.assertIn('usemtl clothing_upper\nf 4 5 6', changed)
-        self.assertIn('usemtl MaleVisitor\nf 4 6 7', changed)
-        self.assertTrue(changed.endswith('usemtl Phone\nf 4 5 6\n'))
+    def test_garments_follow_texture_colour_and_keep_skin_and_phone(self):
+        import numpy as np
+        # 2x2 HSV texture: purple shirt, khaki trousers, skin, dark shoe.
+        hsv = np.array([[[130, 97, 140], [15, 80, 118]],
+                        [[8, 112, 193], [0, 0, 45]]], np.uint8)
+        # UV centroids: (0.25, 0.75) -> row 0 col 0, (0.75, 0.75) -> row 0 col 1,
+        #               (0.25, 0.25) -> row 1 col 0, (0.75, 0.25) -> row 1 col 1.
+        obj = ('v 0 0 0\nv 1 0 0\nv 0 1 0\n'
+               'vt 0.25 0.75\nvt 0.75 0.75\nvt 0.25 0.25\nvt 0.75 0.25\n'
+               'usemtl MaleVisitor\n'
+               'f 1/1 2/1 3/1\nf 1/2 2/2 3/2\nf 1/3 2/3 3/3\nf 1/4 2/4 3/4\n'
+               'usemtl Phone\nf 1/1 2/1 3/1\n')
+        changed = pa.garments(obj, hsv)
+        self.assertIn('usemtl clothing_upper\nf 1/1 2/1 3/1', changed)
+        self.assertIn('usemtl clothing_lower\nf 1/2 2/2 3/2', changed)
+        self.assertIn('usemtl MaleVisitor\nf 1/3 2/3 3/3\nf 1/4 2/4 3/4', changed)
+        self.assertTrue(changed.endswith('usemtl Phone\nf 1/1 2/1 3/1\n'))
+
+    def test_patient_variants_match_layout(self):
+        import yaml
+        layout = yaml.safe_load((Path(__file__).resolve().parents[1] / 'config/hospital_layout.yaml').read_text())
+        variants = dict(pa.PATIENT_VARIANTS)
+        for name, spec in layout['people'].items():
+            with self.subTest(person=name):
+                self.assertIn(spec['asset'], variants)
+                self.assertEqual(tuple(spec['upper']), variants[spec['asset']])
+                self.assertEqual(tuple(spec['lower']), variants[spec['asset']])
 
     def test_failed_preparation_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as d:

@@ -65,29 +65,58 @@ def unpack(data, output):
                 dest.write_bytes(z.read(info))
 
 
-def garments(text):
-    """Assign conservative horizontal clothing bands; retain head/hands/phone material.
+# Solid clothing per patient (top and bottom the same colour, red/yellow/green).
+# Keep in sync with config/hospital_layout.yaml people.*.asset/upper/lower.
+PATIENT_VARIANTS = [
+    ('patient_green', (0.10, 0.65, 0.15)),
+    ('patient_red', (0.85, 0.10, 0.10)),
+    ('patient_yellow', (0.90, 0.80, 0.10)),
+]
 
-    This is geometric recolouring of the fixed version-2 mesh, not semantic segmentation.
-    Faces crossing a band boundary retain their original material.
+
+def garment_part(hsv):
+    """Classify one texel of the MaleVisitor texture (OpenCV HSV, H 0-179).
+
+    The original texture has a purple T-shirt (H ~130) and khaki trousers (H ~15, S ~80,
+    V ~115); skin is H 7-10 with S ~110 and V 120-220, hair/shoes are unsaturated.
     """
-    vertices = []
+    h, s, v = (int(x) for x in hsv)
+    if 115 <= h <= 145 and s >= 50:
+        return 'upper'
+    if 11 <= h <= 22 and 50 <= s <= 100 and v <= 150:
+        return 'lower'
+    return None
+
+
+def garments(text, texture_hsv):
+    """Recolour T-shirt and trouser faces as solid clothing; keep skin, hair, shoes and phone.
+
+    Each MaleVisitor face is classified by the texture colour at its UV centroid, so the
+    whole garment (including its purple bands and the khaki waistband) becomes one material.
+    ``texture_hsv`` is the MaleVisitor.png texture converted to OpenCV HSV.
+    """
+    height, width = texture_hsv.shape[:2]
+    uvs = []
     original = current = None
     out = []
     for line in text.splitlines():
-        if line.startswith('v '):
-            vertices.append(tuple(float(v) for v in line.split()[1:4]))
+        if line.startswith('vt '):
+            uvs.append(tuple(float(v) for v in line.split()[1:3]))
         if line.startswith('usemtl '):
             original = line.split()[1]
             continue
         if line.startswith('f '):
             material = original
-            points = [vertices[int(t.split('/')[0]) - 1] for t in line.split()[1:]]
             if original == 'MaleVisitor':
-                if all(0.14 <= v[2] <= 0.90 for v in points):
-                    material = 'clothing_lower'
-                elif all(0.98 <= v[2] <= 1.43 and -0.14 <= v[0] <= 0.17 for v in points):
-                    material = 'clothing_upper'
+                refs = [t.split('/') for t in line.split()[1:]]
+                if all(len(r) > 1 and r[1] for r in refs):
+                    u = sum(uvs[int(r[1]) - 1][0] for r in refs) / len(refs)
+                    v = sum(uvs[int(r[1]) - 1][1] for r in refs) / len(refs)
+                    px = min(width - 1, max(0, round((u % 1.0) * (width - 1))))
+                    py = min(height - 1, max(0, round((1.0 - v % 1.0) * (height - 1))))
+                    part = garment_part(texture_hsv[py, px])
+                    if part:
+                        material = f'clothing_{part}'
             if material != current:
                 out.append('usemtl ' + material)
                 current = material
@@ -124,17 +153,20 @@ def prepare(manifest, cache, output, offline):
                 f'Version: {asset["revision"]}\nLicense: {asset["license"]}\n'
                 f'{asset.get("license_url", "See LICENSE and NOTICE")}\nChanges: {asset["modifications"]}\n')
         male = stage / 'MaleVisitorOnPhone'
-        for name, upper, lower in [('patient_blue_black', (.10, .25, .85), (.05, .05, .05)),
-                                  ('patient_red_black', (.85, .10, .10), (.05, .05, .05)),
-                                  ('patient_blue_light', (.10, .25, .85), (.85, .85, .80))]:
+        import cv2  # only needed for the texture-based garment recolouring
+        texture = cv2.imread(str(male / 'meshes/MaleVisitor.png'))
+        if texture is None:
+            raise FileNotFoundError('MaleVisitor.png texture missing from the Fuel archive')
+        texture_hsv = cv2.cvtColor(texture, cv2.COLOR_BGR2HSV)
+        for name, rgb in PATIENT_VARIANTS:
             target = stage / name
             shutil.copytree(male, target)
             obj = target / 'meshes/MaleVisitorStatic.obj'
-            obj.write_text(garments(obj.read_text()))
+            obj.write_text(garments(obj.read_text(), texture_hsv))
             mtl = target / 'meshes/MaleVisitorStatic.mtl'
             with mtl.open('a') as f:
-                for part, rgb in [('upper', upper), ('lower', lower)]:
-                    color = ' '.join(str(c) for c in rgb)
+                color = ' '.join(str(c) for c in rgb)
+                for part in ('upper', 'lower'):
                     f.write(f'\nnewmtl clothing_{part}\nKa {color}\nKd {color}\nKs 0 0 0\nd 1\nillum 1\n')
             sdf = (target / 'model.sdf').read_text().replace('model://MaleVisitorOnPhone/', f'model://{name}/').replace('name="MaleVisitorOnPhone"', f'name="{name}"')
             (target / 'model.sdf').write_text(sdf)
@@ -167,7 +199,7 @@ def main():
     args = parser.parse_args()
     manifest = json.loads((PKG / 'config/public_assets.json').read_text())
     prepare(manifest, args.cache, args.output, args.offline)
-    print(f'Prepared {len(manifest["assets"])} source models and 3 patient variants: {args.output}')
+    print(f'Prepared {len(manifest["assets"])} source models and {len(PATIENT_VARIANTS)} patient variants: {args.output}')
 
 
 if __name__ == '__main__':

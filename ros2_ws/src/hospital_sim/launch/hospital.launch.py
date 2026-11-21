@@ -4,6 +4,9 @@
     ros2 launch hospital_sim hospital.launch.py headless:=false   # GUI on a desktop session
 
 Gazebo runs with LIBGL_ALWAYS_SOFTWARE=1 (server GPU G210/nouveau, AGENTS.md).
+The world sets render_engine=ogre for sensors, but the GUI picks its own engine and
+defaults to ogre2, which segfaults here (Mesa libgallium). headless:=false therefore
+passes --render-engine-gui ogre (docs/08).
 The static TFs below must match models/delivery_bot/model.sdf.
 """
 import os
@@ -45,7 +48,7 @@ def generate_launch_description():
 
         ExecuteProcess(cmd=["gz", "sim", "-s", "-r", "-v", "2", world],
                        output="screen", condition=IfCondition(headless)),
-        ExecuteProcess(cmd=["gz", "sim", "-r", "-v", "2", world],
+        ExecuteProcess(cmd=["gz", "sim", "-r", "-v", "2", "--render-engine-gui", "ogre", world],
                        output="screen", condition=UnlessCondition(headless)),
 
         Node(package="ros_gz_sim", executable="create", output="screen",
