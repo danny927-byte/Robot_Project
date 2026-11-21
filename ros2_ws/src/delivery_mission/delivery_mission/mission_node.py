@@ -11,13 +11,16 @@ is active (a new goal cancels the previous one), so Nav2 and the approach
 never command the base at the same time.
 """
 import math
+import time
 
 import rclpy
 import yaml
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
+from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from rclpy.action import ActionClient
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
@@ -47,8 +50,13 @@ class MissionNode(Node):
         p("search_rounds", 2)
         p("observations_per_point", 2)
         p("prep_timeout_s", 120.0)
+        p("verify_standoff", 2.5)      # re-verify the target from here (whole person in view)
+        p("handover_standoff", 1.0)    # then close in to here for the virtual handover
         p("handover_wait_s", 3.0)
         p("service_timeout_s", 10.0)
+        p("nav2_ready_timeout_s", 120.0)  # wait this long for bt_navigator to be active per goal
+        p("nav2_state_service", "/bt_navigator/get_state")
+        p("cancel_wait_s", 5.0)        # max wait for a cancelled Nav2 goal to end before the next
 
         layout_file = self.get_parameter("layout_file").value
         if not layout_file:
@@ -62,6 +70,8 @@ class MissionNode(Node):
             search_rounds=self.get_parameter("search_rounds").value,
             observations_per_point=self.get_parameter("observations_per_point").value,
             prep_timeout_s=self.get_parameter("prep_timeout_s").value,
+            verify_standoff=self.get_parameter("verify_standoff").value,
+            handover_standoff=self.get_parameter("handover_standoff").value,
         )
         missing = [n for n in list(self.mission_config.observation_points) + ["home", "pharmacy", "waiting_room"]
                    if n not in self.locations]
@@ -71,8 +81,13 @@ class MissionNode(Node):
         self.prescription_payload = ""
         self.appearance_path = ""
         self.goal_handle = None
+        self._goal_result = None    # result future of the goal in goal_handle
+        self._stopping = None       # result future of a goal we asked Nav2 to cancel
+        self._latest_nav_tag = None  # newest Navigate command (also return_home in terminal states)
 
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self.nav2_state = self.create_client(GetState, self.get_parameter("nav2_state_service").value)
+        self._nav2_ready = False
         self.cli = {
             "scan": self.create_client(ScanQr, "/delivery/scan_qr"),
             "register": self.create_client(RegisterAppearance, "/perception/register_appearance"),
@@ -124,6 +139,16 @@ class MissionNode(Node):
             self.destroy_timer(timer)
             fn()
         timer = self.create_timer(delay_s, fire)
+
+    def _wall_later(self, delay_s, fn):
+        """One-shot timer on the steady clock: runs even before /clock (sim time) is published."""
+        timer = None
+
+        def fire():
+            timer.cancel()
+            self.destroy_timer(timer)
+            fn()
+        timer = self.create_timer(delay_s, fire, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def _call(self, key, request, on_result, on_error):
         client = self.cli[key]
@@ -224,11 +249,13 @@ class MissionNode(Node):
     def _do_PlanApproach(self, cmd):
         def ok(res):
             self._run(self.mission.on_approach_plan(res.goal if res.success else None, res.reason))
-        self._call("approach", PlanApproach.Request(observation=cmd.observation), ok,
+        req = PlanApproach.Request(observation=cmd.observation, standoff=float(cmd.standoff))
+        self._call("approach", req, ok,
                    lambda e: self._run(self.mission.on_approach_plan(None, e)))
 
     def _do_Handover(self, cmd):
-        # Virtual handover: the robot is stopped at the stand-off goal and the target was re-verified.
+        # Virtual handover: the target was re-verified from verify_standoff and the robot is now
+        # stopped at handover_standoff.
         def done():
             self.get_logger().info(f"[{cmd.delivery_id}] virtual handover complete")
             self._run(self.mission.on_handover(True, "virtual_handover"))
@@ -237,7 +264,8 @@ class MissionNode(Node):
     def _do_CancelNavigation(self, _cmd):
         if self.goal_handle is not None:
             self.goal_handle.cancel_goal_async()
-            self.goal_handle = None
+            self._stopping = self._goal_result
+            self.goal_handle = self._goal_result = None
 
     def _do_Navigate(self, cmd):
         self._do_CancelNavigation(None)
@@ -250,13 +278,80 @@ class MissionNode(Node):
             pose.pose.position.x, pose.pose.position.y = float(x), float(y)
             q = _yaw_to_quat(float(yaw))
             pose.pose.orientation.x, pose.pose.orientation.y, pose.pose.orientation.z, pose.pose.orientation.w = q
-        pose.header.stamp = self.get_clock().now().to_msg()
         tag = cmd.tag
+        self._latest_nav_tag = tag
         self.get_logger().info(f"nav#{tag} {cmd.purpose} -> {cmd.place or 'pose'} "
                                f"({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})")
-        if not self.nav.wait_for_server(timeout_sec=2.0):
-            self._run(self.mission.on_nav_result(tag, False, "nav2_unavailable"))
-            return
+        if self._nav2_ready and self.nav.server_is_ready():
+            self._dispatch_goal(tag, pose)
+        else:
+            self._wait_nav2_ready(tag, pose)
+
+    def _wait_nav2_ready(self, tag, pose):
+        """Poll until bt_navigator is active, then send; fail the goal only after the timeout.
+
+        The action server exists before bt_navigator is activated and rejects goals until then,
+        so a /delivery/start right after launch failed at once (nav2_unavailable / rejected,
+        docs/08 2026-11-22).
+        """
+        self._nav2_ready = False
+        deadline = time.monotonic() + self.get_parameter("nav2_ready_timeout_s").value
+        self.get_logger().info(f"nav#{tag} waiting for Nav2 ({self.nav2_state.srv_name} = active)")
+
+        def retry(why):
+            if time.monotonic() >= deadline:
+                self.get_logger().error(f"nav#{tag} Nav2 not ready: {why}")
+                self._run(self.mission.on_nav_result(tag, False, f"nav2_not_ready:{why}"))
+            else:
+                self._wall_later(1.0, poll)
+
+        def checked(f):
+            if self._latest_nav_tag != tag:
+                return
+            result = f.result()
+            label = result.current_state.label if result is not None else "no_response"
+            if label == "active" and self.nav.server_is_ready():
+                self._nav2_ready = True
+                self.get_logger().info(f"nav#{tag} Nav2 ready")
+                self._dispatch_goal(tag, pose)
+            else:
+                retry(f"bt_navigator={label}")
+
+        def poll():
+            if self._latest_nav_tag != tag:
+                return  # superseded by a newer goal while waiting
+            if not self.nav.server_is_ready():
+                retry("no_action_server")
+            elif not self.nav2_state.service_is_ready():
+                retry("no_state_service")
+            else:
+                self.nav2_state.call_async(GetState.Request()).add_done_callback(checked)
+
+        poll()
+
+    def _dispatch_goal(self, tag, pose):
+        # bt_navigator answers a cancel request at once but finishes the cancel later; a goal that
+        # arrives in between is terminated together with the old one (no return home after
+        # /delivery/cancel, docs/08 2026-11-22). So send only after the old goal has ended, with a
+        # timeout in case its result never comes.
+        stopping = self._stopping
+        if stopping is not None and not stopping.done():
+            sent = []
+
+            def send_once(_f=None):
+                if not sent:
+                    sent.append(True)
+                    self._send_goal(tag, pose)
+            stopping.add_done_callback(send_once)
+            self._later(self.get_parameter("cancel_wait_s").value, send_once)
+        else:
+            self._send_goal(tag, pose)
+
+    def _send_goal(self, tag, pose):
+        # Not mission.active_nav_tag: it is None in failed/cancelled, where return_home is sent.
+        if self._latest_nav_tag != tag:
+            return  # superseded while waiting for the previous cancel
+        pose.header.stamp = self.get_clock().now().to_msg()
         goal = NavigateToPose.Goal(pose=pose)
         send = self.nav.send_goal_async(goal)
 
@@ -265,9 +360,10 @@ class MissionNode(Node):
             if not handle.accepted:
                 self._run(self.mission.on_nav_result(tag, False, "rejected"))
                 return
-            if self.mission.active_nav_tag == tag:
-                self.goal_handle = handle
-            handle.get_result_async().add_done_callback(
+            result = handle.get_result_async()
+            if self.mission.active_nav_tag == tag or self._latest_nav_tag == tag:
+                self.goal_handle, self._goal_result = handle, result
+            result.add_done_callback(
                 lambda rf: self._run(self.mission.on_nav_result(
                     tag, rf.result().status == GoalStatus.STATUS_SUCCEEDED, f"status={rf.result().status}")))
         send.add_done_callback(accepted)

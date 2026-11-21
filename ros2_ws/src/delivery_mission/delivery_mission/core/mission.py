@@ -8,8 +8,11 @@ Flow (docs/06 3.2)::
 
     scan_prescription -> register_appearance -> to_pharmacy (+ preparation request)
     -> wait_ready -> scan_bag -> to_waiting_room
-    -> search_move -> search_observe --MATCH--> plan_approach -> approaching
-       -> verify_target -> handover -> done (-> return home)
+    -> search_move -> search_observe --MATCH--> plan_approach -> approaching (verify stand-off)
+       -> verify_target --MATCH--> plan_approach -> approaching (handover stand-off)
+       -> handover -> done (-> return home)
+    The target is re-verified from ``verify_standoff`` (far enough for the 1 m camera to see
+    the whole person) before the robot closes in to ``handover_standoff``.
     HOLD / lost target -> next observation point; all points exhausted -> failed
 
 Rules carried over from AGENTS.md / docs/06:
@@ -103,6 +106,7 @@ class FindTarget:
 class PlanApproach:
     delivery_id: str
     observation: Any
+    standoff: float = 0.0          # distance to stop from the person [m]; 0 = planner default
 
 
 @dataclass(frozen=True)
@@ -128,6 +132,10 @@ class MissionConfig:
     max_scan_attempts: int = 3            # prescription / bag QR reads
     max_register_attempts: int = 3
     max_approach_attempts: int = 2
+    # Camera 1.0 m high, VFOV 46.8 deg: a 1.7 m person is fully visible from ~2.3 m; at 1.0 m only
+    # the torso is, and the detector missed it (docs/08 2026-11-22). Verify far, then close in.
+    verify_standoff: float = 2.5
+    handover_standoff: float = 1.0
     prep_poll_s: float = 2.0
     prep_timeout_s: float = 120.0
     home_place: str = "home"
@@ -135,6 +143,8 @@ class MissionConfig:
     def validate(self) -> None:
         if not self.observation_points:
             raise ValueError("at least one observation point is required")
+        if not (0 < self.handover_standoff <= self.verify_standoff):
+            raise ValueError("need 0 < handover_standoff <= verify_standoff")
         for name in ("search_rounds", "observations_per_point", "max_scan_attempts",
                      "max_register_attempts", "max_approach_attempts"):
             if getattr(self, name) < 1:
@@ -167,6 +177,7 @@ class DeliveryMission:
         self._nav_pose: Any = None
         self._nav_purpose = ""
         self._wait_started: Optional[float] = None
+        self._stage = "verify"   # approach stage: verify (far) or handover (close)
         self._c = _Counters()
         self.history: List[str] = [IDLE]
 
@@ -295,8 +306,12 @@ class DeliveryMission:
             cmds.append(FindTarget(self.delivery_id))  # type: ignore[arg-type]
             return cmds
         if self.state == APPROACHING:
-            cmds = self._go(VERIFY_TARGET)
-            cmds.append(FindTarget(self.delivery_id))  # type: ignore[arg-type]
+            if self._stage == "verify":
+                cmds = self._go(VERIFY_TARGET)
+                cmds.append(FindTarget(self.delivery_id))  # type: ignore[arg-type]
+                return cmds
+            cmds = self._go(HANDOVER)
+            cmds.append(Handover(self.delivery_id))  # type: ignore[arg-type]
             return cmds
         return []
 
@@ -334,19 +349,17 @@ class DeliveryMission:
         is the target position (map frame) or ``None`` when depth/TF were invalid."""
         if self.state == SEARCH_OBSERVE:
             if decision == MATCH and observation is not None:
-                cmds = self._go(PLAN_APPROACH, reason)
-                cmds.append(PlanApproach(self.delivery_id, observation))  # type: ignore[arg-type]
-                return cmds
+                return self._plan_approach("verify", observation, reason)
             why = reason or ("no_position" if decision == MATCH else "hold")
             self._c.at_point += 1
             if self._c.at_point < self.config.observations_per_point:
                 return [FindTarget(self.delivery_id, delay_s=self.config.reobserve_delay_s)]  # type: ignore[arg-type]
             return self._next_point(why)
         if self.state == VERIFY_TARGET:
+            if decision == MATCH and observation is not None:
+                return self._plan_approach("handover", observation, reason)
             if decision == MATCH:
-                cmds = self._go(HANDOVER)
-                cmds.append(Handover(self.delivery_id))  # type: ignore[arg-type]
-                return cmds
+                return self._approach_lost("verify_failed:no_position")
             return self._approach_lost(f"verify_failed:{reason or decision}")
         return self._ignore("find_result")
 
@@ -355,8 +368,15 @@ class DeliveryMission:
             return self._ignore("approach_plan")
         if goal is None:
             return self._approach_lost(f"no_approach_goal:{reason}")
-        cmds = self._go(APPROACHING)
-        cmds.append(self._nav(pose=goal, purpose="approach"))
+        cmds = self._go(APPROACHING, f"stage={self._stage}")
+        cmds.append(self._nav(pose=goal, purpose=f"approach_{self._stage}"))
+        return cmds
+
+    def _plan_approach(self, stage: str, observation: Any, reason: str = "") -> List[Any]:
+        self._stage = stage
+        standoff = self.config.verify_standoff if stage == "verify" else self.config.handover_standoff
+        cmds = self._go(PLAN_APPROACH, f"stage={stage} {reason}".strip())
+        cmds.append(PlanApproach(self.delivery_id, observation, standoff))  # type: ignore[arg-type]
         return cmds
 
     def _approach_lost(self, why: str) -> List[Any]:

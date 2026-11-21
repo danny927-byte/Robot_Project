@@ -1,5 +1,6 @@
 # 대상 관측(map)에서 costmap/footprint가 허용하는 정차 목표를 만든다.
 TargetObservation observation
+float32 standoff               # 사람에게서 멈출 거리 [m]. 0이면 planner 기본값(standoff 파라미터)
 ---
 bool success
 string reason                  # ok, invalid_observation, stale_observation, no_costmap, no_robot_pose, no_free_standoff

@@ -69,7 +69,7 @@ class ApproachPlanner(Node):
             return res
         robot = (tf.transform.translation.x, tf.transform.translation.y)
         settings = ApproachSettings(
-            standoff=self.get_parameter("standoff").value,
+            standoff=float(req.standoff) if req.standoff > 0 else self.get_parameter("standoff").value,
             footprint_radius=self.get_parameter("footprint_radius").value,
             occupied_threshold=self.get_parameter("occupied_threshold").value,
             person_clearance=self.get_parameter("person_clearance").value,

@@ -224,7 +224,7 @@ py_compile 전체, pyflakes(의도적 import 1건 외 경고 없음), package.xm
 2. 서버에서 `colcon build --symlink-install`, 오류 수정. `colcon test`로 core 테스트 재실행.
 3. YOLO26n(실패 시 YOLO11n) ONNX 내보내기 → `weights/`, 출처·버전 기록. `hospital.launch.py`만 띄워 `/perception/debug_image`로 마네킹 검출 확인. 안 되면 사람 모델 교체.
 4. ~~`nav2.launch.py`로 home → pharmacy → waiting_room 고정 목표 왕복(단계 D 로드맵) 확인.~~ (2026-11-20 RPP로 완료, 아래 「서버 Nav2 RPP 주행 시험」)
-5. ~~`delivery_demo.launch.py` 전체 흐름 1회~~ (2026-11-22 2회 성공, 아래 「전체 배송 데모 1회 성공」·「전체 배송 데모 2회째와 실행 스크립트」), 이어서 봉투 불일치·대상 미발견 실패 경로 시연.
+5. 2026-11-22 전체 배송 데모 2회 성공을 확인했다. 봉투 불일치·대상 미발견·취소 후 복귀 결과는 아래 「실패 경로 시연과 취소 후 복귀 수정」을 참고한다.
 6. MPPI 설정(`nav2_mppi.yaml`)과 실험 실행기(`experiment_runner`)는 위가 동작한 뒤 추가.
 
 ## 공개 자산 소형 병원 적용 — 2026-11-18
@@ -471,6 +471,56 @@ PY
 - 단위 테스트: 전신 안의 상반신 박스는 제거, 옆 사람과 넓이의 약 42%만 겹치는 사람은 유지, `max_contained=0`이면 4개 모두 유지. `patient_perception` 테스트 29개 통과.
 - Gazebo(YOLO26n, 앞 절과 같은 절차): 접수 등록 성공, obs_2 MATCH 0.882(차이 0.696), A가 없는 obs_1·obs_3은 HOLD(최고 0.188·0.178). YOLO11n 결과와 같다.
 - 주의: 한 사람이 다른 사람 앞에 서서 뒤 사람 박스의 80% 이상을 가리면 뒤 사람 박스가 지워질 수 있다. 등록은 사람 1명만 보일 때 하므로 이 경우 "1명"으로 잘못 판단할 수 있다. 가림 장면은 아직 시험하지 않았다.
+
+
+## 실패 경로 시연과 취소 후 복귀 수정 — 2026-11-22
+
+`delivery_demo.launch.py` 기본값으로 실패 상황 3가지를 만들었다. 저장소 파일은 바꾸지 않고 시뮬레이션 쪽에서만 조작했다(`gz service set_pose`, `ros_gz_sim create`). 시작 전에 `/bt_navigator`·`/amcl`이 active가 될 때까지 기다렸다.
+
+| 경우 | 만든 상황 | 끝난 상태 / 이유 | 출발점 복귀 |
+| --- | --- | --- | --- |
+| 봉투 불일치 | 약국 봉투 QR 앞 3 cm에 `package_id: MOCK-PK-999` 봉투 QR 판을 놓음 | `failed` / `bag_mismatch:package_mismatch`(봉투 판독 즉시, 시뮬 75~81 s) | 48 s 뒤 도착(2회) |
+| 대상 미발견 | `to_waiting_room`이 되면 patient_a를 다른 방 (8.0, 1.5)으로 옮김 | 관찰 지점 3곳 × 2바퀴 모두 HOLD(최고 0.243, B·C를 고르지 않음) → `failed` / `target_not_found:below_min_score` | 20 s 뒤 도착 |
+| 취소 | `to_waiting_room` 10 s 뒤 `/delivery/cancel` | `cancelled` / `operator` | 수정 전 4회 모두 복귀 안 함 → 수정 후 2회 모두 36 s 뒤 도착 |
+
+**취소 후 복귀 안 함 — 원인과 수정 (`delivery_mission/mission_node.py`)**
+
+- 증상: 취소하면 상태 머신이 `CancelNavigation`과 `Navigate(return_home)`을 연달아 내보낸다. 노드는 이전 목표에 `cancel_goal_async()`를 보내고 곧바로 새 목표를 보냈고, `bt_navigator` 로그에는 취소("Goal canceled")만 남고 복귀 목표의 "Begin navigating"이 없었다.
+- 원인: `bt_navigator`는 취소 요청에 바로 응답하지만 실제 취소는 그 뒤에 끝난다. 그사이에 도착한 새 목표가 이전 목표와 함께 종료됐다. 취소 응답만 기다리게 한 1차 수정도 같은 결과였다. 봉투 불일치·대상 미발견은 실패 시점에 진행 중인 주행이 없어 드러나지 않았다.
+- 수정: 이전 목표의 결과(종료)가 온 뒤에 새 목표를 보낸다. 결과가 `cancel_wait_s`(기본 5 s) 안에 오지 않으면 그대로 보낸다. "더 새 목표가 왔으면 보내지 않는다" 확인에는 노드가 기억한 마지막 목표 번호를 쓴다(상태 머신의 `active_nav_tag`는 `failed`·`cancelled`에서 비어 있어 복귀 목표가 막혔다). 복귀 목표의 핸들도 저장해 이후 취소가 닿게 했다.
+- 확인: `delivery_mission` 테스트 21개 통과. 수정 후 취소 2회 모두 복귀, 봉투 불일치 복귀 유지, 정상 전체 흐름 1회 `done`(obs_2 MATCH, 시뮬 약 128 s).
+
+**함께 본 문제(미수정)**
+
+- Nav2 준비 전 시작: 미션 노드는 Nav2 서버를 2 s만 기다리고 1회 재시도한다. launch 직후 `/delivery/start`를 부르면 `nav_failed:pharmacy:nav2_unavailable` 또는 `rejected`로 바로 실패했다(2회). (2026-11-22 수정, 아래 「Nav2 준비 대기」)
+- 위치 추정 시작 실패: 8회 launch 중 1회 `map_server` 상태 전환 응답이 시간 초과되어 AMCL이 active가 되지 않았고 `map` 좌표계가 생기지 않아 Nav2가 2분 넘게 준비되지 않았다.
+- 미확인: 반복 성공률, 다른 시점(약국 대기 중·접근 중)의 취소, 조제 거절·처방 중복 경로.
+
+## Nav2 준비 대기 — 2026-11-22
+
+- 문제: `navigate_to_pose` 액션 서버는 `bt_navigator`가 active가 되기 전에 이미 보이고, 그동안 목표를 거부한다. 미션 노드는 서버를 2 s만 기다린 뒤 보내서, launch 직후 `/delivery/start`를 부르면 `nav2_unavailable` 또는 `rejected`로 약국 출발 단계에서 바로 실패했다.
+- 수정(`delivery_mission/mission_node.py`): 목표를 보내기 전에 `/bt_navigator/get_state`가 `active`이고 액션 서버가 준비될 때까지 1 s 간격(steady clock 타이머, `/clock` 전에도 동작)으로 확인한다. `nav2_ready_timeout_s`(기본 120 s)가 지나면 `nav2_not_ready:<이유>`로 목표 실패를 알린다. 한 번 준비를 확인하면 다음 목표부터는 바로 보낸다. 확인 서비스는 `nav2_state_service` 파라미터로 바꿀 수 있다. `package.xml`에 `lifecycle_msgs` 의존성을 추가했다.
+- 확인: `delivery_mission` 테스트 21개 통과. launch 후 미션 노드가 뜨자마자(2.6·2.7 s) `/delivery/start`를 2회 호출했다. 두 번 모두 "waiting for Nav2" 뒤 10 s·8 s 만에 "Nav2 ready"가 되어 약국으로 출발했다.
+  - 1회차: `done` / `virtual_handover`(시작부터 실제 약 144 s).
+  - 2회차: obs_2에서 MATCH(0.898)·접근까지 갔으나 접근 위치에서 재확인할 때 사람이 검출되지 않아(`no_candidates`, 2회) `failed` / `approach_failed:verify_failed:no_candidates`. Nav2 대기와는 관계없는 새 실패다. 접근 목표는 사람에게서 약 1.0 m라, 높이 1.0 m·수직 화각 46.8° 카메라에는 약 0.57~1.43 m 높이(몸통)만 보인다. 1회차와 이전 데모에서는 같은 거리에서 0.78~0.79로 검출됐으므로 도착 자세(방향) 차이로 검출이 갈렸을 가능성이 있다. 확인하지 않았다.
+
+## 멀리서 재확인 뒤 가까이 접근 — 2026-11-22
+
+- 문제: 접근 위치는 사람에게서 1.0 m(`standoff`)였다. 높이 1.0 m·수직 화각 46.8° 카메라에는 이 거리에서 몸통·다리만 보이고 머리·발이 잘린다. 접근 위치 (5.19, 7.82)에 로봇을 놓고 방향을 1.06~1.56 rad로 바꿔 검출하자 YOLO26n은 1.06 rad에서만 0.58, 나머지는 0.24~0.28(기준 0.4 미만)이었고 YOLO11n은 모두 0.08 이하였다. 그래서 재확인이 `no_candidates`로 실패할 수 있었다(앞 절 2회차). 키 1.7 m 사람의 머리까지 보려면 약 1.7 m, 전신은 약 2.3 m 이상 떨어져야 한다.
+- 수정:
+  - `delivery_mission/core/mission.py`: 탐색에서 MATCH하면 `verify_standoff`(기본 2.5 m)까지 다가가 재확인(`verify_target`)하고, 위치가 있는 MATCH일 때만 `handover_standoff`(기본 1.0 m)까지 다가가 인계한다. 가까운 위치에서는 다시 재확인하지 않는다. 재확인 MATCH에 위치가 없으면 가까이 가지 않고 재탐색한다. 상태 이유에 `stage=verify|handover`, 주행 목적에 `approach_verify|approach_handover`가 남는다.
+  - `delivery_interfaces/srv/PlanApproach.srv`: 요청에 `float32 standoff` 추가(0이면 planner 기본값). `approach_planner_node`가 이를 쓴다. `mission_node`에 `verify_standoff`·`handover_standoff` 파라미터 추가.
+  - 단위 테스트: 두 단계 정상 흐름, 위치 없는 재확인 MATCH는 접근하지 않음, 거리 설정 검증 추가. `delivery_mission` 23개, `target_navigation` 12개, `patient_perception` 29개 통과.
+- Gazebo 전체 데모 3회(launch 직후 시작):
+
+| 회차 | 결과 | 재확인(2.5 m) | 비고 |
+| --- | --- | --- | --- |
+| 1 | `done` | MATCH 0.899 (접근 목표 (4.67, 6.43)) | 시작부터 실제 143 s |
+| 2 | `failed` / `prescription_unreadable:no_image` | – | 시작 1.6 s 만에 실패, 아래 참고 |
+| 3 | `done` | MATCH 0.896 (접근 목표 (4.69, 6.40)) | 시작부터 실제 147 s |
+
+- 재확인 점수는 1 m에서 0.78~0.79(검출될 때)였던 것이 2.5 m에서 0.896~0.899로 올랐다.
+- 2회차: launch 1.6 s 뒤 시작해 카메라 영상이 오기 전에 처방 QR을 읽었다. `qr_scanner`가 `no_image`를 답했고, 미션이 지연 없이 3회 재시도해 바로 실패했다. Nav2 준비 대기와 같은 종류의 시작 시점 문제이며 수정하지 않았다(재시도 간격이나 카메라 준비 대기가 필요).
 
 ## 전체 배송 데모 1회 성공 — 2026-11-22
 
