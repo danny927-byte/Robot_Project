@@ -54,7 +54,7 @@ class FeatureConfig:
     regions: Dict[str, PartRegion] = field(default_factory=_default_regions)
     hue_bins: int = 18          # OpenCV hue range is [0, 180)
     sat_bins: int = 4           # over [chroma_s_min, 256)
-    val_bins: int = 8           # achromatic pixels, over [0, 256)
+    val_bins: int = 2           # achromatic pixels, over [0, 256): dark / light (docs/08 2026-11-22)
     chroma_s_min: int = 50      # S >= this AND V >= chroma_v_min -> chromatic
     chroma_v_min: int = 40
     morph_kernel: int = 3       # odd size for open/close on the chroma mask, 0 = off

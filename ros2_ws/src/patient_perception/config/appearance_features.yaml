@@ -11,7 +11,9 @@ feature:
     lower: {top: 0.55, bottom: 0.90, side_margin: 0.15}
   hue_bins: 18             # must divide 180 (OpenCV hue range)
   sat_bins: 4
-  val_bins: 8              # brightness bins for black/grey/white pixels
+  val_bins: 2              # brightness bins for black/grey/white pixels: dark (<128) / light.
+                           # 8 split the same wall/trousers across rooms with different lighting
+                           # (Gazebo dev scene, docs/08 2026-11-22: self 0.604 -> 0.883).
   chroma_s_min: 50         # S >= 50 and V >= 40 -> treated as coloured
   chroma_v_min: 40
   morph_kernel: 3          # small open/close on the colour mask; 0 = off
