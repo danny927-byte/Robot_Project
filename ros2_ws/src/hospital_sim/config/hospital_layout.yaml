@@ -21,20 +21,20 @@ furniture:
 people:
   patient_a:
     pose: [3.5, 1.7, 3.1416]
-    upper: [0.1, 0.25, 0.85]
-    lower: [0.05, 0.05, 0.05]
+    upper: [0.1, 0.65, 0.15]
+    lower: [0.1, 0.65, 0.15]
     seat: [5.5, 9.0, -1.5708]
-    asset: patient_blue_black
+    asset: patient_green
   patient_b:
     pose: [1.5, 9.0, -1.5708]
     upper: [0.85, 0.1, 0.1]
-    lower: [0.05, 0.05, 0.05]
-    asset: patient_red_black
+    lower: [0.85, 0.1, 0.1]
+    asset: patient_red
   patient_c:
     pose: [3.5, 9.0, -1.5708]
-    upper: [0.1, 0.25, 0.85]
-    lower: [0.85, 0.85, 0.8]
-    asset: patient_blue_light
+    upper: [0.9, 0.8, 0.1]
+    lower: [0.9, 0.8, 0.1]
+    asset: patient_yellow
 qr_boards:
   qr_prescription:
     pose: [2.0, 1.1, 1.0, 3.1416]
