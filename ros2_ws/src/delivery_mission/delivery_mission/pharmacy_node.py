@@ -5,6 +5,7 @@ Services /pharmacy/request_preparation, /pharmacy/get_status,
 Preparation time runs on the node clock (sim time when use_sim_time=true).
 """
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
 from delivery_interfaces.srv import CancelPreparation, GetPreparationStatus, RequestPreparation, VerifyBag
@@ -56,7 +57,7 @@ def main():
     node = PharmacyNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()

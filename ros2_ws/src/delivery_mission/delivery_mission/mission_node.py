@@ -13,6 +13,7 @@ never command the base at the same time.
 import math
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 import yaml
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
@@ -278,7 +279,7 @@ def main():
     node = MissionNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.store.close()

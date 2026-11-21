@@ -83,6 +83,19 @@ class DepthTests(unittest.TestCase):
         self.assertFalse(is_fresh(10_000_000_000, 12_000_000_000, 1.0))
 
 
+    def test_future_and_stale_observation_at_age_limit(self):
+        now = 10_000_000_000
+        for direction in (-1, 1):
+            self.assertTrue(is_fresh(now + direction * 1_000_000_000, now, 1.0))
+            self.assertFalse(is_fresh(now + direction * 1_000_000_001, now, 1.0))
+
+    def test_missing_16bit_depth_does_not_project(self):
+        depth = depth_to_meters(np.zeros((480, 640), dtype=np.uint16), "16UC1")
+        estimate = estimate_person_point(depth, (280, 140, 360, 420), K)
+        self.assertFalse(estimate.valid)
+        self.assertIsNone(estimate.point_optical)
+
+
 def room(free=True):
     # 10 m x 10 m at 0.05 m, origin (0, 0); walls on the border.
     data = np.zeros((200, 200), np.int16)

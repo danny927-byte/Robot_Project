@@ -11,6 +11,7 @@ mission nodes never receive the patient's name or pose from here.
 import subprocess
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 import yaml
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -62,7 +63,7 @@ def main():
     node = Scenario()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()
