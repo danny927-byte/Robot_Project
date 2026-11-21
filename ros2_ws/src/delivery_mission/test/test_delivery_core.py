@@ -237,6 +237,29 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(m.on_nav_result(tag - 1, True), [])
         self.assertEqual(m.state, M.TO_PHARMACY)
 
+    def test_late_success_after_navigation_retry(self):
+        m = self.m
+        m.start()
+        m.on_prescription("D1")
+        original = nav(m.on_appearance(True))
+        retry = nav(m.on_nav_result(original.tag, False, "timeout"))
+        self.assertNotEqual(original.tag, retry.tag)
+        self.assertEqual(m.on_nav_result(original.tag, True), [])
+        self.assertEqual(m.state, M.TO_PHARMACY)
+        self.assertEqual(kinds(m.on_nav_result(retry.tag, True)), ["CheckPreparation"])
+
+    def test_cancel_while_waiting_ignores_late_ready(self):
+        m = self.m
+        m.start()
+        m.on_prescription("D1")
+        m.on_nav_result(nav(m.on_appearance(True)).tag, True)
+        m.on_preparation_status("preparing", 100)
+        cmds = m.cancel()
+        self.assertIn(M.CancelPreparation("D1"), cmds)
+        self.assertEqual(nav(cmds).purpose, "return_home")
+        self.assertEqual(m.on_preparation_status("ready", 101), [])
+        self.assertEqual(m.state, M.CANCELLED)
+
     def test_nav_retry_then_fail(self):
         m = self.m
         m.start(); m.on_prescription("D1")

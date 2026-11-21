@@ -3,7 +3,7 @@
     ros2 launch hospital_bringup nav2.launch.py
     ros2 launch hospital_bringup nav2.launch.py params:=/path/to/nav2_dwb.yaml
 
-Default params: config/nav2_rpp.yaml (Regulated Pure Pursuit). nav2_dwb.yaml is kept for comparison.
+Select controller:=rpp|dwb|mppi (default rpp). Explicit params:= takes precedence.
 
 Only the nodes needed for NavigateToPose are started (no docking/collision
 monitor/velocity smoother), so the controller publishes /cmd_vel directly.
@@ -26,7 +26,9 @@ def generate_launch_description():
 
     nav_nodes = ["controller_server", "planner_server", "behavior_server", "bt_navigator"]
     return LaunchDescription([
-        DeclareLaunchArgument("params", default_value=os.path.join(bringup, "config", "nav2_rpp.yaml")),
+        DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
+        DeclareLaunchArgument("params", default_value=[
+            os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
         DeclareLaunchArgument("map", default_value=os.path.join(sim, "maps", "hospital_small.yaml")),
 
         Node(package="nav2_map_server", executable="map_server", name="map_server", output="screen",

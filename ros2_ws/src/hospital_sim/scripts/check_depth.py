@@ -11,6 +11,7 @@ import sys
 
 import numpy as np
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
@@ -71,10 +72,12 @@ def main():
     try:
         while rclpy.ok() and node.result is None:
             rclpy.spin_once(node, timeout_sec=0.5)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         ok = node.result
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()
     sys.exit(0 if ok else 1)
 
 

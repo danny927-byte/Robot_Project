@@ -46,3 +46,4 @@ weights/
 # Pinned public Gazebo assets (reproduce with prepare_assets.py)
 assets/cache/
 ros2_ws/src/hospital_sim/models/public_assets/
+/results/nav/
