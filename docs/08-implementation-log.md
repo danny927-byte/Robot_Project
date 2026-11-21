@@ -513,6 +513,14 @@ PY
 
 **함께 본 문제(미수정)**
 
-- Nav2 준비 전 시작: 미션 노드는 Nav2 서버를 2 s만 기다리고 1회 재시도한다. launch 직후 `/delivery/start`를 부르면 `nav_failed:pharmacy:nav2_unavailable` 또는 `rejected`로 바로 실패했다(2회).
+- Nav2 준비 전 시작: 미션 노드는 Nav2 서버를 2 s만 기다리고 1회 재시도한다. launch 직후 `/delivery/start`를 부르면 `nav_failed:pharmacy:nav2_unavailable` 또는 `rejected`로 바로 실패했다(2회). (2026-11-22 수정, 아래 「Nav2 준비 대기」)
 - 위치 추정 시작 실패: 8회 launch 중 1회 `map_server` 상태 전환 응답이 시간 초과되어 AMCL이 active가 되지 않았고 `map` 좌표계가 생기지 않아 Nav2가 2분 넘게 준비되지 않았다.
 - 미확인: 반복 성공률, 다른 시점(약국 대기 중·접근 중)의 취소, 조제 거절·처방 중복 경로.
+
+## Nav2 준비 대기 — 2026-11-22
+
+- 문제: `navigate_to_pose` 액션 서버는 `bt_navigator`가 active가 되기 전에 이미 보이고, 그동안 목표를 거부한다. 미션 노드는 서버를 2 s만 기다린 뒤 보내서, launch 직후 `/delivery/start`를 부르면 `nav2_unavailable` 또는 `rejected`로 약국 출발 단계에서 바로 실패했다.
+- 수정(`delivery_mission/mission_node.py`): 목표를 보내기 전에 `/bt_navigator/get_state`가 `active`이고 액션 서버가 준비될 때까지 1 s 간격(steady clock 타이머, `/clock` 전에도 동작)으로 확인한다. `nav2_ready_timeout_s`(기본 120 s)가 지나면 `nav2_not_ready:<이유>`로 목표 실패를 알린다. 한 번 준비를 확인하면 다음 목표부터는 바로 보낸다. 확인 서비스는 `nav2_state_service` 파라미터로 바꿀 수 있다. `package.xml`에 `lifecycle_msgs` 의존성을 추가했다.
+- 확인: `delivery_mission` 테스트 21개 통과. launch 후 미션 노드가 뜨자마자(2.6·2.7 s) `/delivery/start`를 2회 호출했다. 두 번 모두 "waiting for Nav2" 뒤 10 s·8 s 만에 "Nav2 ready"가 되어 약국으로 출발했다.
+  - 1회차: `done` / `virtual_handover`(시작부터 실제 약 144 s).
+  - 2회차: obs_2에서 MATCH(0.898)·접근까지 갔으나 접근 위치에서 재확인할 때 사람이 검출되지 않아(`no_candidates`, 2회) `failed` / `approach_failed:verify_failed:no_candidates`. Nav2 대기와는 관계없는 새 실패다. 접근 목표는 사람에게서 약 1.0 m라, 높이 1.0 m·수직 화각 46.8° 카메라에는 약 0.57~1.43 m 높이(몸통)만 보인다. 1회차와 이전 데모에서는 같은 거리에서 0.78~0.79로 검출됐으므로 도착 자세(방향) 차이로 검출이 갈렸을 가능성이 있다. 확인하지 않았다.
