@@ -4,6 +4,8 @@
     ros2 service call /delivery/start std_srvs/srv/Trigger
     ros2 topic echo /delivery/status
 
+Select controller:=rpp|dwb|mppi (default rpp). Explicit nav2_params:= takes precedence.
+
 Runtime data (DB, reference images) go to ``data_dir`` (default ./data, Git-ignored
 subfolders runtime/ and reference/). Run from the repository root.
 """
@@ -28,14 +30,17 @@ def generate_launch_description():
         DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),
-        DeclareLaunchArgument("nav2_params", default_value=os.path.join(bringup, "config", "nav2_rpp.yaml")),
+        DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
+        DeclareLaunchArgument("nav2_params", default_value=[
+            os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
 
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(sim, "launch", "hospital.launch.py")),
                                  launch_arguments={"headless": LaunchConfiguration("headless")}.items()),
         # Give Gazebo time to start and the robot to spawn before localisation starts.
         TimerAction(period=8.0, actions=[
             IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "nav2.launch.py")),
-                                     launch_arguments={"params": LaunchConfiguration("nav2_params")}.items()),
+                                     launch_arguments={"controller": LaunchConfiguration("controller"),
+                                                       "params": LaunchConfiguration("nav2_params")}.items()),
         ]),
 
         Node(package="delivery_mission", executable="qr_scanner_node", name="qr_scanner", output="screen",

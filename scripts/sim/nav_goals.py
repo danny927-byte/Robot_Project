@@ -2,15 +2,17 @@
 
     # hospital.launch.py 와 nav2.launch.py 를 각각 하나만 띄운 뒤
     source /opt/ros/jazzy/setup.bash && source ros2_ws/install/setup.bash
-    python3 scripts/sim/nav_goals.py [목표당 시뮬 시간 제한 초, 기본 240]
+    python3 scripts/sim/nav_goals.py [timeout] [--goals waiting_room,pharmacy,home]
 
 출력: 결과(SUCCEEDED/ABORTED/CANCELED), 오류 코드, 시뮬·실제 시간, 도착 직후 AMCL 위치와
 목표 대비 위치·방향 오차, odom 이동 거리, /cmd_vel 최대 선·각속도, odom pitch 범위.
-목표 좌표는 hospital_sim/config/hospital_layout.yaml 의 locations 와 맞춘 고정값이다(배치를 바꾸면 함께 고친다).
+목표 좌표는 hospital_sim/config/hospital_layout.yaml 의 locations 에서 읽는다.
 odom 은 2D 라 pitch 는 항상 0 으로 나온다. 실제 기울기는 `gz model -m delivery_bot -p` 로 확인한다.
 """
 import math
+import argparse
 import sys
+from nav_experiment_lib import DEFAULT_GOALS, LAYOUT, load_goals
 import time
 
 import rclpy
@@ -20,8 +22,12 @@ from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
 from rclpy.qos import QoSProfile, DurabilityPolicy
 
-GOALS = [("waiting_room", 3.25, 4.0, 1.5708), ("pharmacy", 10.6, 7.1, 1.5708), ("home", 0.5, 1.5, 0.0)]
-TIMEOUT = float(sys.argv[1]) if len(sys.argv) > 1 else 240.0  # sim seconds per goal
+parser = argparse.ArgumentParser()
+parser.add_argument("timeout", type=float, nargs="?", default=240.0)
+parser.add_argument("--goals", default=DEFAULT_GOALS)
+args = parser.parse_args()
+goals = load_goals(LAYOUT, args.goals.split(","))
+TIMEOUT = args.timeout
 
 
 def yaw_of(q):
@@ -67,7 +73,7 @@ while st["amcl"] is None and time.time() - t0 < 60:
     rclpy.spin_once(n, timeout_sec=0.5)
 print("amcl initial:", None if st["amcl"] is None else (round(st["amcl"].position.x, 2), round(st["amcl"].position.y, 2)))
 
-for name, x, y, yaw in GOALS:
+for name, x, y, yaw in goals:
     g = NavigateToPose.Goal()
     g.pose.header.frame_id = "map"
     g.pose.header.stamp = n.get_clock().now().to_msg()
