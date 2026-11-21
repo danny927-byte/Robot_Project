@@ -269,7 +269,7 @@ ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX�
 **렌더링 확인**
 
 - 월드는 `render_engine=ogre`, `gz sim -s`(서버만)와 `DISPLAY=:0`에서 카메라·라이다가 동작했다.
-- `headless:=false`(`gz sim` GUI 포함)는 GUI가 기본 OGRE2를 써서 Mesa(`libgallium`)에서 segfault했다. GUI는 별도로 `gz sim -g --render-engine-gui ogre`로 띄우면 동작했다(서버 데스크톱에서 확인). `hospital.launch.py`의 GUI 경로는 아직 고치지 않았다.
+- `headless:=false`(`gz sim` GUI 포함)는 GUI가 기본 OGRE2를 써서 Mesa(`libgallium`)에서 segfault했다. GUI는 별도로 `gz sim -g --render-engine-gui ogre`로 띄우면 동작했다(서버 데스크톱에서 확인). (2026-11-21 `hospital.launch.py`의 GUI 경로에 `--render-engine-gui ogre`를 넣어 해결, 아래 「Gazebo GUI 렌더러 지정」)
 - 같은 Nav2를 두 번 띄우면(노드 이름 중복) `unknown goal response`, `invalid status value`로 목표가 중단된다. Nav2는 하나만 띄운다.
 
 **미실행·미확인**
@@ -315,3 +315,11 @@ ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX�
 - 두 payload 모두 `prescription_id=MOCK-RX-001`, `package_id=MOCK-PK-001`로 같은 배송을 가리킨다.
 - `qr_scanner_node`를 Ctrl-C(SIGINT)로 끄면 `rclpy.executors.ExternalShutdownException` traceback을 내고 종료 코드 1로 끝난다(`main`이 `KeyboardInterrupt`만 잡음). 동작에는 영향이 없고 수정하지 않았다.
 - `stale_image`, `no_image` 경로와 Nav2로 도착한 실제 자세에서의 서비스 호출은 확인하지 않았다(Nav2 도착 자세의 영상 디코딩은 위 표에서 확인).
+
+## Gazebo GUI 렌더러 지정 — 2026-11-21
+
+- 원인: 월드의 `<render_engine>ogre</render_engine>`는 센서(카메라·라이다)에만 적용되고, GUI 창은 따로 렌더러를 고르며 기본값이 OGRE2다(`gz sim --help`). 서버에서 OGRE2는 Mesa `libgallium`에서 segfault한다.
+- 수정: `hospital_sim/launch/hospital.launch.py`의 `headless:=false` 경로를 `gz sim -r -v 2 --render-engine-gui ogre <world>`로 바꿨다. `headless:=true`(기본, `gz sim -s`)는 그대로다.
+- 서버 확인(데스크톱 세션 `DISPLAY=:0`, `LIBGL_ALWAYS_SOFTWARE=1`, `scenario:=false`): GUI 창과 서버가 segfault 없이 떴고 로봇 생성 성공. GUI를 띄운 상태에서 `/camera/image` 8.0 Hz, `/scan` 9.8 Hz, RTF 1.00(GUI 없을 때 카메라 약 9.2 Hz).
+- 로그에 Qt `Binding loop detected` 경고가 많이 나오지만 동작에는 영향이 없었다.
+- 미확인: GUI를 띄운 채 Nav2 주행·전체 데모 실행, 장시간 실행. `camera_test.launch.py`는 GUI 경로가 없어 바꾸지 않았다.
