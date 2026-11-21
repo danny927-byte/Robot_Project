@@ -471,3 +471,41 @@ PY
 - 단위 테스트: 전신 안의 상반신 박스는 제거, 옆 사람과 넓이의 약 42%만 겹치는 사람은 유지, `max_contained=0`이면 4개 모두 유지. `patient_perception` 테스트 29개 통과.
 - Gazebo(YOLO26n, 앞 절과 같은 절차): 접수 등록 성공, obs_2 MATCH 0.882(차이 0.696), A가 없는 obs_1·obs_3은 HOLD(최고 0.188·0.178). YOLO11n 결과와 같다.
 - 주의: 한 사람이 다른 사람 앞에 서서 뒤 사람 박스의 80% 이상을 가리면 뒤 사람 박스가 지워질 수 있다. 등록은 사람 1명만 보일 때 하므로 이 경우 "1명"으로 잘못 판단할 수 있다. 가림 장면은 아직 시험하지 않았다.
+
+## 전체 배송 데모 1회 성공 — 2026-11-22
+
+`delivery_demo.launch.py`를 기본값으로 서버에서 한 번 끝까지 돌렸다. 코드는 `feature/delivery-flow` `efca5f9`(PR #16 병합 직후, 내용은 `main` `a8a48e6`과 같음)다.
+
+**실행 조건**
+
+- 검출기 YOLO26n(`weights/yolo26n.onnx`), Nav2 제어기 RPP(`nav2_rpp.yaml`), Gazebo 서버만(headless), `scenario:=true`(로봇이 약국으로 떠날 때 `scenario_node`가 patient_a를 대기실 좌석으로 옮김).
+- 인물: patient_a 초록, patient_b 빨강, patient_c 노랑 단색 옷(앞 절).
+- 실행 DB·등록 특징은 임시 폴더의 `data_dir`에 두었고 저장소에는 남기지 않았다.
+
+**상태 진행** (`/delivery/status` 기록, 시뮬 시간)
+
+| 시뮬 시간 | 상태 | 내용 |
+| --- | --- | --- |
+| 43 s | scan_prescription → register_appearance → to_pharmacy | 처방 QR 1개 디코딩, 배송 ID `DLV-20261121-161922-a0d657` 생성, patient_a 상의·하의 등록. `scenario_node`가 patient_a를 (5.5, 9.0)으로 옮김 |
+| 94 s | wait_ready → scan_bag → to_waiting_room | 약국 도착, 봉투 QR 1개 디코딩, 봉투 대조 ok |
+| 135~147 s | search_move(obs_1) → search_observe | B·C만 보임: HOLD 2회(최고 0.193·0.189, 차이 0.005·0.009) |
+| 147~158 s | search_move(obs_2) → search_observe | **MATCH 0.892, 1·2위 차이 0.717** (화면 속 2명) |
+| 158~159 s | plan_approach → approaching | 사람 위치 (5.43, 8.79) 추정, 접근 목표 (5.17, 7.82, yaw 1.31) |
+| 168 s | verify_target → handover | 재확인 MATCH 0.787(화면 속 1명) |
+| 171 s | done | `virtual_handover` |
+
+- 배송 시작(43 s)부터 인계(171 s)까지 시뮬 시간 128 s, 실제 시간 약 130 s.
+- 추정한 patient_a 위치 (5.43, 8.79)는 옮겨 놓은 좌석 (5.5, 9.0)과 약 0.22 m 차이다(비교용으로만 사용, 탐색에는 쓰지 않음).
+- obs_1에서 다른 사람을 고르지 않고 보류한 뒤 obs_2로 옮겨 찾았다. 계획한 "B·C만 보이는 지점에서 HOLD" 동작이 실제 흐름에서 나왔다.
+
+**로그**
+
+- 배송 중 오류는 없었다. Traceback 6건은 모두 종료(Ctrl-C) 때 노드가 `rclpy` 종료 뒤 `spin`을 돌다 난 `RCLError`(context invalid) 등이다. 종료 처리 정리는 아직 하지 않았다.
+- 시작 직후 `local_costmap`이 `base_link`→`odom` 변환을 기다린 메시지는 로봇 생성 전이라 나온 것으로 보인다.
+
+**미확인**
+
+- 한 번만 돌렸다. 반복 성공률을 모른다.
+- 실패 경로(봉투 불일치, 대상 미발견, 처방 중복, 취소)는 시연하지 않았다.
+- 인계 뒤 출발점 복귀는 시작만 했고 완료 전에 정리했다(마지막 로봇 위치 (4.54, 7.27)).
+- GUI로 주행 모습을 보지 않았고, 녹화하지 않았다.
