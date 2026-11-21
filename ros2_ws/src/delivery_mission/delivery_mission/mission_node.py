@@ -49,6 +49,7 @@ class MissionNode(Node):
         p("prep_timeout_s", 120.0)
         p("handover_wait_s", 3.0)
         p("service_timeout_s", 10.0)
+        p("cancel_wait_s", 5.0)        # max wait for a cancelled Nav2 goal to end before the next
 
         layout_file = self.get_parameter("layout_file").value
         if not layout_file:
@@ -71,6 +72,9 @@ class MissionNode(Node):
         self.prescription_payload = ""
         self.appearance_path = ""
         self.goal_handle = None
+        self._goal_result = None    # result future of the goal in goal_handle
+        self._stopping = None       # result future of a goal we asked Nav2 to cancel
+        self._latest_nav_tag = None  # newest Navigate command (also return_home in terminal states)
 
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.cli = {
@@ -237,7 +241,8 @@ class MissionNode(Node):
     def _do_CancelNavigation(self, _cmd):
         if self.goal_handle is not None:
             self.goal_handle.cancel_goal_async()
-            self.goal_handle = None
+            self._stopping = self._goal_result
+            self.goal_handle = self._goal_result = None
 
     def _do_Navigate(self, cmd):
         self._do_CancelNavigation(None)
@@ -250,13 +255,35 @@ class MissionNode(Node):
             pose.pose.position.x, pose.pose.position.y = float(x), float(y)
             q = _yaw_to_quat(float(yaw))
             pose.pose.orientation.x, pose.pose.orientation.y, pose.pose.orientation.z, pose.pose.orientation.w = q
-        pose.header.stamp = self.get_clock().now().to_msg()
         tag = cmd.tag
+        self._latest_nav_tag = tag
         self.get_logger().info(f"nav#{tag} {cmd.purpose} -> {cmd.place or 'pose'} "
                                f"({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})")
         if not self.nav.wait_for_server(timeout_sec=2.0):
             self._run(self.mission.on_nav_result(tag, False, "nav2_unavailable"))
             return
+        # bt_navigator answers a cancel request at once but finishes the cancel later; a goal that
+        # arrives in between is terminated together with the old one (no return home after
+        # /delivery/cancel, docs/08 2026-11-22). So send only after the old goal has ended, with a
+        # timeout in case its result never comes.
+        stopping = self._stopping
+        if stopping is not None and not stopping.done():
+            sent = []
+
+            def send_once(_f=None):
+                if not sent:
+                    sent.append(True)
+                    self._send_goal(tag, pose)
+            stopping.add_done_callback(send_once)
+            self._later(self.get_parameter("cancel_wait_s").value, send_once)
+        else:
+            self._send_goal(tag, pose)
+
+    def _send_goal(self, tag, pose):
+        # Not mission.active_nav_tag: it is None in failed/cancelled, where return_home is sent.
+        if self._latest_nav_tag != tag:
+            return  # superseded while waiting for the previous cancel
+        pose.header.stamp = self.get_clock().now().to_msg()
         goal = NavigateToPose.Goal(pose=pose)
         send = self.nav.send_goal_async(goal)
 
@@ -265,9 +292,10 @@ class MissionNode(Node):
             if not handle.accepted:
                 self._run(self.mission.on_nav_result(tag, False, "rejected"))
                 return
-            if self.mission.active_nav_tag == tag:
-                self.goal_handle = handle
-            handle.get_result_async().add_done_callback(
+            result = handle.get_result_async()
+            if self.mission.active_nav_tag == tag or self._latest_nav_tag == tag:
+                self.goal_handle, self._goal_result = handle, result
+            result.add_done_callback(
                 lambda rf: self._run(self.mission.on_nav_result(
                     tag, rf.result().status == GoalStatus.STATUS_SUCCEEDED, f"status={rf.result().status}")))
         send.add_done_callback(accepted)
