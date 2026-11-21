@@ -524,3 +524,21 @@ PY
 - 확인: `delivery_mission` 테스트 21개 통과. launch 후 미션 노드가 뜨자마자(2.6·2.7 s) `/delivery/start`를 2회 호출했다. 두 번 모두 "waiting for Nav2" 뒤 10 s·8 s 만에 "Nav2 ready"가 되어 약국으로 출발했다.
   - 1회차: `done` / `virtual_handover`(시작부터 실제 약 144 s).
   - 2회차: obs_2에서 MATCH(0.898)·접근까지 갔으나 접근 위치에서 재확인할 때 사람이 검출되지 않아(`no_candidates`, 2회) `failed` / `approach_failed:verify_failed:no_candidates`. Nav2 대기와는 관계없는 새 실패다. 접근 목표는 사람에게서 약 1.0 m라, 높이 1.0 m·수직 화각 46.8° 카메라에는 약 0.57~1.43 m 높이(몸통)만 보인다. 1회차와 이전 데모에서는 같은 거리에서 0.78~0.79로 검출됐으므로 도착 자세(방향) 차이로 검출이 갈렸을 가능성이 있다. 확인하지 않았다.
+
+## 멀리서 재확인 뒤 가까이 접근 — 2026-11-22
+
+- 문제: 접근 위치는 사람에게서 1.0 m(`standoff`)였다. 높이 1.0 m·수직 화각 46.8° 카메라에는 이 거리에서 몸통·다리만 보이고 머리·발이 잘린다. 접근 위치 (5.19, 7.82)에 로봇을 놓고 방향을 1.06~1.56 rad로 바꿔 검출하자 YOLO26n은 1.06 rad에서만 0.58, 나머지는 0.24~0.28(기준 0.4 미만)이었고 YOLO11n은 모두 0.08 이하였다. 그래서 재확인이 `no_candidates`로 실패할 수 있었다(앞 절 2회차). 키 1.7 m 사람의 머리까지 보려면 약 1.7 m, 전신은 약 2.3 m 이상 떨어져야 한다.
+- 수정:
+  - `delivery_mission/core/mission.py`: 탐색에서 MATCH하면 `verify_standoff`(기본 2.5 m)까지 다가가 재확인(`verify_target`)하고, 위치가 있는 MATCH일 때만 `handover_standoff`(기본 1.0 m)까지 다가가 인계한다. 가까운 위치에서는 다시 재확인하지 않는다. 재확인 MATCH에 위치가 없으면 가까이 가지 않고 재탐색한다. 상태 이유에 `stage=verify|handover`, 주행 목적에 `approach_verify|approach_handover`가 남는다.
+  - `delivery_interfaces/srv/PlanApproach.srv`: 요청에 `float32 standoff` 추가(0이면 planner 기본값). `approach_planner_node`가 이를 쓴다. `mission_node`에 `verify_standoff`·`handover_standoff` 파라미터 추가.
+  - 단위 테스트: 두 단계 정상 흐름, 위치 없는 재확인 MATCH는 접근하지 않음, 거리 설정 검증 추가. `delivery_mission` 23개, `target_navigation` 12개, `patient_perception` 29개 통과.
+- Gazebo 전체 데모 3회(launch 직후 시작):
+
+| 회차 | 결과 | 재확인(2.5 m) | 비고 |
+| --- | --- | --- | --- |
+| 1 | `done` | MATCH 0.899 (접근 목표 (4.67, 6.43)) | 시작부터 실제 143 s |
+| 2 | `failed` / `prescription_unreadable:no_image` | – | 시작 1.6 s 만에 실패, 아래 참고 |
+| 3 | `done` | MATCH 0.896 (접근 목표 (4.69, 6.40)) | 시작부터 실제 147 s |
+
+- 재확인 점수는 1 m에서 0.78~0.79(검출될 때)였던 것이 2.5 m에서 0.896~0.899로 올랐다.
+- 2회차: launch 1.6 s 뒤 시작해 카메라 영상이 오기 전에 처방 QR을 읽었다. `qr_scanner`가 `no_image`를 답했고, 미션이 지연 없이 3회 재시도해 바로 실패했다. Nav2 준비 대기와 같은 종류의 시작 시점 문제이며 수정하지 않았다(재시도 간격이나 카메라 준비 대기가 필요).

@@ -182,14 +182,37 @@ class MissionTests(unittest.TestCase):
         m = self.m
         cmds = self._to_waiting_room()
         self.assertEqual(kinds(m.on_nav_result(nav(cmds).tag, True)), ["FindTarget"])
-        self.assertEqual(kinds(m.on_find_result(M.MATCH, observation=(3.0, 1.0))), ["PlanApproach"])
+        cmds = m.on_find_result(M.MATCH, observation=(3.0, 1.0))
+        self.assertEqual(kinds(cmds), ["PlanApproach"])
+        self.assertEqual(cmds[-1].standoff, m.config.verify_standoff)      # verify from far first
         cmds = m.on_approach_plan(goal=(2.0, 1.0, 0.0))
-        self.assertEqual((m.state, nav(cmds).purpose), (M.APPROACHING, "approach"))
+        self.assertEqual((m.state, nav(cmds).purpose), (M.APPROACHING, "approach_verify"))
         self.assertEqual(kinds(m.on_nav_result(nav(cmds).tag, True)), ["FindTarget"])
-        self.assertEqual(kinds(m.on_find_result(M.MATCH)), ["Handover"])
+        self.assertEqual(m.state, M.VERIFY_TARGET)
+        cmds = m.on_find_result(M.MATCH, observation=(3.0, 1.0))
+        self.assertEqual(kinds(cmds), ["PlanApproach"])
+        self.assertEqual(cmds[-1].standoff, m.config.handover_standoff)    # then close in
+        cmds = m.on_approach_plan(goal=(2.5, 1.0, 0.0))
+        self.assertEqual((m.state, nav(cmds).purpose), (M.APPROACHING, "approach_handover"))
+        self.assertEqual(kinds(m.on_nav_result(nav(cmds).tag, True)), ["Handover"])
         cmds = m.on_handover(True)
         self.assertEqual((m.state, nav(cmds).place), (M.DONE, M.MissionConfig().home_place))
         self.assertIn(M.VERIFY_TARGET, m.history)
+
+    def test_verify_match_without_position_does_not_close_in(self):
+        m = self.m
+        cmds = self._to_waiting_room()
+        m.on_nav_result(nav(cmds).tag, True)
+        m.on_find_result(M.MATCH, observation=(3.0, 1.0))
+        cmds = m.on_approach_plan(goal=(2.0, 1.0, 0.0))
+        m.on_nav_result(nav(cmds).tag, True)
+        cmds = m.on_find_result(M.MATCH, observation=None)
+        self.assertNotIn("PlanApproach", kinds(cmds))
+        self.assertEqual(m.state, M.SEARCH_MOVE)                        # re-search, no handover
+
+    def test_standoff_config_validated(self):
+        with self.assertRaises(ValueError):
+            M.MissionConfig(verify_standoff=1.0, handover_standoff=2.0).validate()
 
     def test_hold_moves_to_next_point_then_fails(self):
         m = self.m

@@ -50,6 +50,8 @@ class MissionNode(Node):
         p("search_rounds", 2)
         p("observations_per_point", 2)
         p("prep_timeout_s", 120.0)
+        p("verify_standoff", 2.5)      # re-verify the target from here (whole person in view)
+        p("handover_standoff", 1.0)    # then close in to here for the virtual handover
         p("handover_wait_s", 3.0)
         p("service_timeout_s", 10.0)
         p("nav2_ready_timeout_s", 120.0)  # wait this long for bt_navigator to be active per goal
@@ -68,6 +70,8 @@ class MissionNode(Node):
             search_rounds=self.get_parameter("search_rounds").value,
             observations_per_point=self.get_parameter("observations_per_point").value,
             prep_timeout_s=self.get_parameter("prep_timeout_s").value,
+            verify_standoff=self.get_parameter("verify_standoff").value,
+            handover_standoff=self.get_parameter("handover_standoff").value,
         )
         missing = [n for n in list(self.mission_config.observation_points) + ["home", "pharmacy", "waiting_room"]
                    if n not in self.locations]
@@ -245,11 +249,13 @@ class MissionNode(Node):
     def _do_PlanApproach(self, cmd):
         def ok(res):
             self._run(self.mission.on_approach_plan(res.goal if res.success else None, res.reason))
-        self._call("approach", PlanApproach.Request(observation=cmd.observation), ok,
+        req = PlanApproach.Request(observation=cmd.observation, standoff=float(cmd.standoff))
+        self._call("approach", req, ok,
                    lambda e: self._run(self.mission.on_approach_plan(None, e)))
 
     def _do_Handover(self, cmd):
-        # Virtual handover: the robot is stopped at the stand-off goal and the target was re-verified.
+        # Virtual handover: the target was re-verified from verify_standoff and the robot is now
+        # stopped at handover_standoff.
         def done():
             self.get_logger().info(f"[{cmd.delivery_id}] virtual handover complete")
             self._run(self.mission.on_handover(True, "virtual_handover"))
