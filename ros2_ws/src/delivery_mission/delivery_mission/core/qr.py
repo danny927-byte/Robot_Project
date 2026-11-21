@@ -1,9 +1,9 @@
 """QR encode/decode with OpenCV only (no pyzbar/ZBar dependency).
 
 ``encode_qr`` makes the textures placed in the Gazebo world and the test
-images. ``decode_qr`` reads a camera frame (bgr8 or mono8). Decoding a
-rendered Gazebo frame has NOT been verified yet; resolution, distance and
-software rendering may defeat it (docs/08).
+images. ``decode_qr`` reads a camera frame (bgr8 or mono8). Rendered Gazebo
+frames (640x480, ogre, software rendering) decoded at the reception and
+pharmacy poses on 2026-11-20; other distances/angles are untested (docs/08).
 """
 from __future__ import annotations
 
@@ -37,6 +37,16 @@ def decode_qr(image: np.ndarray) -> List[str]:
     if image is None or not isinstance(image, np.ndarray) or image.size == 0:
         return []
     gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    texts = _decode_gray(gray)
+    if not texts:
+        # OpenCV 4.6 sometimes detects but fails to decode a code that fills the frame or
+        # touches its edge (e.g. 140-char payload at 6-7 px/module). A white margin fixes it.
+        pad = max(16, min(gray.shape[:2]) // 10)
+        texts = _decode_gray(cv2.copyMakeBorder(gray, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255))
+    return texts
+
+
+def _decode_gray(gray: np.ndarray) -> List[str]:
     detector = cv2.QRCodeDetector()
     texts: List[str] = []
     try:

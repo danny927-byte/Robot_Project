@@ -277,3 +277,41 @@ ROS 2 Jazzy, Gazebo Sim 8.15/Harmonic, SDF 1.9를 대상으로 하며 Ogre1/GLX�
 - 사람 이동 시나리오(`scenario:=true`), `delivery_demo.launch.py` 전체 흐름, YOLO 사람 검출(가중치 없음)
 - 반복 시행·DWB와 비교, 경사·턱에서 4점 접지(바퀴 2 + 캐스터 2) 영향
 - `delivery_mission` QR 왕복 테스트 1건 실패(OpenCV 4.6, 140자 payload를 모듈 6 px·여백 없이 만들면 디코딩 실패) 미수정
+
+## 서버 Gazebo 렌더링 영상 QR 읽기 — 2026-11-20
+
+`hospital.launch.py scenario:=false`(render_engine ogre, 640x480 rgb8, 소프트웨어 렌더링)와 Nav2 RPP를 띄우고, `scripts/sim/grab_frame.py`로 저장한 카메라 영상을 `delivery_mission.core.qr.decode_qr`로 읽었다.
+
+| 위치 | 로봇 자세(Gazebo) | 결과 | 영상 속 QR 크기 |
+| --- | --- | --- | --- |
+| 접수(home) | (0.63, 1.55), yaw -0.17 | 처방 QR 디코딩 성공, payload 일치 | 약 152x160 px |
+| 약국(Nav2 목표 (10.6, 7.1, 1.571)) | (10.65, 7.05), yaw 1.39 | 봉투 QR 디코딩 성공, payload 일치 | 약 202x200 px, 영상 왼쪽 아래 가장자리 근처 |
+
+- 접수 영상에는 patient_a(파랑 상의·검정 하의)와 처방 QR이 함께 보였다. 텍스처 좌우 반전은 없었다.
+- 약국 도착 자세가 목표보다 yaw 0.18 rad 덜 돌아 QR이 화면 가장자리에 걸렸지만 읽혔다.
+
+**QR 왕복 테스트 실패 수정**
+
+- 증상: OpenCV 4.6에서 `test_encode_decode_roundtrip`이 실패했다. 140자 처방 payload를 모듈당 6·7 px, 여백 없이 꽉 찬 영상으로 만들면 검출(detect)은 되지만 디코딩이 실패했다. 3·4·5·8·10·12 px과 96자 봉투 payload는 성공했다. 영상 둘레에 흰 여백을 붙이면 모든 크기에서 성공했다.
+- 수정: `decode_qr`가 아무것도 읽지 못하면 흰 여백(짧은 변의 1/10, 최소 16 px)을 붙여 한 번 더 시도한다. QR이 화면 가장자리에 걸린 실제 카메라 영상에도 같은 효과를 기대하지만, 실패 사례를 렌더링 영상으로 재현해 보지는 않았다.
+- 결과: `colcon test` 6개 패키지 61개 테스트 모두 통과(delivery_mission 실패 1건 해소). 위 두 렌더링 영상도 수정 뒤 다시 읽힌다.
+
+**미확인**
+
+- 다른 거리·각도, 사람이 QR을 가리는 경우, 반복 시행
+
+**`/delivery/scan_qr` 서비스 경로 — 2026-11-21**
+
+`hospital.launch.py scenario:=false`와 `qr_scanner_node`(`use_sim_time:=true`)만 띄우고 `ros2 service call /delivery/scan_qr`로 확인했다. Nav2는 띄우지 않았고, 약국 앞 자세는 `gz service .../set_pose`로 로봇을 옮겨 만들었다(센서 점검용 배치이며 인식 입력에는 쓰지 않음).
+
+| 로봇 자세(Gazebo) | `expected_kind` | 결과 |
+| --- | --- | --- |
+| 접수 (0.5, 1.5), yaw 0 | `prescription` | `found=True`, `reason=ok`, 처방 payload 1개 |
+| 접수 | `bag` | `found=False`, `reason=wrong_kind` |
+| 접수 | `""`(전부) | `found=True`, `reason=ok`, 처방 payload 1개 |
+| 약국 (10.6, 7.1), yaw 1.571 | `bag` | `found=True`, `reason=ok`, 봉투 payload 1개 |
+| 약국 | `prescription` | `found=False`, `reason=wrong_kind` |
+
+- 두 payload 모두 `prescription_id=MOCK-RX-001`, `package_id=MOCK-PK-001`로 같은 배송을 가리킨다.
+- `qr_scanner_node`를 Ctrl-C(SIGINT)로 끄면 `rclpy.executors.ExternalShutdownException` traceback을 내고 종료 코드 1로 끝난다(`main`이 `KeyboardInterrupt`만 잡음). 동작에는 영향이 없고 수정하지 않았다.
+- `stale_image`, `no_image` 경로와 Nav2로 도착한 실제 자세에서의 서비스 호출은 확인하지 않았다(Nav2 도착 자세의 영상 디코딩은 위 표에서 확인).
