@@ -46,7 +46,7 @@ qr_boards:
     payload: {kind: bag, package_id: MOCK-PK-001, prescription_id: MOCK-RX-001, simulation_only: true}
 locations:
   home: [0.5, 1.5, 0.0]
-  pharmacy: [10.6, 7.1, 1.5708]
+  pharmacy: [10.6, 6.9, 1.5708]   # 1.1 m from the bag QR board so the camera sees the whole code (2026-11-23)
   waiting_room: [3.25, 4.0, 1.5708]
   obs_1: [2.5, 6.0, 1.5708]
   obs_2: [4.5, 6.0, 1.5708]
