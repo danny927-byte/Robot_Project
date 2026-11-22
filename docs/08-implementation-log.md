@@ -618,3 +618,37 @@ PY
   - 정상 시작 5회: 모두 8~10 s 안에 active, 감시 노드 재시작 0회.
   - 감시 노드를 켠 전체 데모 1회: `done`, 재시작 0회.
 - 한계: 실제 rmw 응답 시간 초과로 시작을 포기한 상황을 재현해 시험하지는 못했다(RESET으로 같은 unconfigured 상태를 만들어 시험). 복구에는 감시 시간 45 s + 재시작 약 10 s가 걸린다. 미션 노드는 목표마다 Nav2를 최대 120 s 기다리므로 그 안에 들어온다. AMCL을 재시작하면 초기 위치가 설정 파일 값(출발점)으로 다시 잡히므로, 배송 도중 위치 추정 그룹이 재시작되면 위치가 틀어질 수 있다(시작 직후 실패에는 로봇이 출발점에 있어 문제없음).
+
+## 전체 데모 성공률 10회와 멈춘 관리자 복구 — 2026-11-22
+
+**성공률 측정** (`main` 238dc94, 기본값, `delivery_demo.launch.py` 직후 `/delivery/start`, 매회 새 `data_dir`)
+
+| 결과 | 횟수 | 비고 |
+|---|---|---|
+| `done` (`virtual_handover`) | 9 / 10 | 144.9–146.2 s, 인계 뒤 31–32 s에 출발점(0.3 m 안) 복귀 |
+| `failed` | 1 / 10 | 8회차, `nav_failed:pharmacy:nav2_not_ready:no_action_server` (246.5 s) |
+
+- 성공 9회 모두 감시 노드 개입 0회. 외형 점수: 1차 관찰 HOLD(최고 0.18–0.21), 2차 관찰 MATCH 0.888–0.899, 2.5 m 재확인 0.884–0.895. 시간 분포가 1.3 s 안에 모여 있다.
+- 8회차 원인: `controller_server`가 상태 전환 응답을 보내지 못했고(rmw "failed to send response to /controller_server/change_state (timeout)"), `lifecycle_manager_navigation`은 시작을 포기하지 않고 그 응답을 계속 기다리며 멈췄다. `controller_server`는 inactive, `bt_navigator`는 활성화되지 못했다. 이전 감시 노드는 관리자에 `manage_nodes` RESET/STARTUP을 보냈으나 멈춘 관리자가 답하지 않아 복구되지 않았다. 미션은 Nav2를 120 s 기다린 뒤 실패했다(설계대로).
+
+**수정** (`hospital_bringup/scripts/nav2_bringup_watchdog.py`)
+
+- 관리자를 거치지 않고 노드를 직접 켠다. 그룹(위치 추정 `map_server`→`amcl`, 주행 `controller_server`→`planner_server`→`behavior_server`→`bt_navigator`)에 `stuck_after_s`(45 s) 넘게 active가 아닌 노드가 있으면 시작 순서대로 각 노드의 `get_state`를 묻고 unconfigured면 configure, inactive면 activate를 그 노드의 `change_state`로 보낸다.
+- 호출마다 `call_timeout_s`(10 s) steady clock 시간 제한을 둔다. 응답 자체가 사라질 수 있으므로 응답 성공 여부를 믿지 않고 다음 단계에서 상태를 다시 읽는다. 한 번에 그룹 노드 수×4단계까지, 그룹당 최대 3회.
+- 원래 관리자는 그대로 둔다. 관리자가 나중에 깨어나 같은 전환을 보내도 이미 active인 노드에는 전환이 거부될 뿐이다. 관리자의 bond 감시는 노드가 active가 된 뒤의 이상만 다룬다.
+
+**확인** (서버 Gazebo, 시뮬레이션 + `nav2.launch.py`, 관리자 프로세스를 시작 직후 SIGSTOP해 응답 없는 관리자를 만듦)
+
+- 주행 관리자 멈춤: 45 s 뒤 감시 노드가 `controller_server`·`planner_server`·`behavior_server`·`bt_navigator`를 차례로 configure→activate해 모두 active, `map→base_link` (0.5, 1.5, 0).
+- 위치 추정 관리자 멈춤: 45 s 뒤 `map_server`·`amcl`을 configure→activate, 시작 69 s에 네 노드 모두 active, `map→base_link` (0.5, 1.5, 0). 주행 그룹은 `map` 좌표계가 늦게 생겨 `behavior_server`·`bt_navigator`가 잠시 inactive였고, 감시 노드가 확인했을 때는 주행 관리자가 이미 마저 활성화해 전환 없이 "all active"로 끝났다.
+- 감시 노드를 켠 전체 데모 2회(공유 메모리 정리 뒤): 둘 다 `done`(146.1 s, 145.9 s), 인계 뒤 32 s에 복귀, 감시 노드 개입 0회. 2차 관찰 MATCH 0.887–0.896.
+
+**시험 중 발견한 점**
+
+- Fast DDS 기본 공유 메모리 전송에서 프로세스를 시작 직후 SIGSTOP하면, 멈춘 프로세스가 잡은 공유 메모리 포트 때문에 같은 머신의 다른 노드와 `ros2` CLI까지 막혔다(nav2 노드가 "Creating"에서 멈추고 `ros2 lifecycle get`이 7시간 응답 없음). 실제 멈춘 관리자는 통신 스레드가 살아 있어 이런 현상이 없으므로, 위치 추정 시험은 `FASTDDS_BUILTIN_TRANSPORTS=UDPv4`로 다시 했다. 강제 종료(-9)를 반복한 뒤에는 `fastdds shm clean`으로 남은 세그먼트를 지운다(이번에 좀비 포트 9개·세그먼트 8개). 그래도 시작 직후 모든 노드가 futex에서 멈추면(멈춘 프로세스가 탐색 포트 `fastrtps_port7000`~ 잠금을 쥔 채 죽은 경우) ROS 프로세스와 `ros2 daemon`을 모두 끄고 `/dev/shm/fastrtps_*`를 지운다. 이번에 이 상태로 전체 데모 1회가 18분 동안 진행되지 않았고, 지운 뒤 정상으로 돌아왔다.
+
+**미확인**
+
+- 실제 rmw 응답 시간 초과로 관리자가 멈춘 상황에서의 복구(SIGSTOP으로 대신 시험). 실패 빈도가 1/10 수준이라 감시 노드 개입이 있는 전체 데모는 아직 보지 못했다.
+- 감시 노드가 노드를 직접 켠 뒤 원래 관리자가 깨어날 때의 동작(bond 재연결 여부).
+- 배송 도중 위치 추정 그룹이 다시 켜질 때 AMCL 초기 위치(앞 절 한계와 같음).
