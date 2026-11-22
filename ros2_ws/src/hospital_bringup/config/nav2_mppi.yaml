@@ -114,7 +114,9 @@ controller_server:
                 "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"]
       ConstraintCritic: {enabled: true, cost_power: 1, cost_weight: 4.0}
       GoalCritic: {enabled: true, cost_power: 1, cost_weight: 5.0, threshold_to_consider: 1.4}
-      GoalAngleCritic: {enabled: true, cost_power: 1, cost_weight: 3.0, threshold_to_consider: 0.5}
+      # Only align heading once inside the goal checker's xy tolerance (0.15 m). With the default 0.5 m,
+      # the diff-drive robot locked its heading 0.15-0.2 m beside the goal and stopped (docs/08 2026-11-23).
+      GoalAngleCritic: {enabled: true, cost_power: 1, cost_weight: 3.0, threshold_to_consider: 0.15}
       PreferForwardCritic: {enabled: true, cost_power: 1, cost_weight: 5.0, threshold_to_consider: 0.5}
       CostCritic: {enabled: true, cost_power: 1, cost_weight: 3.81, critical_cost: 300.0, consider_footprint: false,
                    collision_cost: 1000000.0, near_goal_distance: 1.0, trajectory_point_step: 2}
