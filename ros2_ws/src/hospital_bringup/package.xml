@@ -9,6 +9,9 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>lifecycle_msgs</exec_depend>
+  <exec_depend>nav2_msgs</exec_depend>
   <exec_depend>hospital_sim</exec_depend>
   <exec_depend>delivery_mission</exec_depend>
   <exec_depend>patient_perception</exec_depend>
