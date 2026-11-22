@@ -5,8 +5,8 @@
 
 Select controller:=rpp|dwb|mppi (default rpp). Explicit params:= takes precedence.
 
-A watchdog (scripts/nav2_bringup_watchdog.py) restarts a lifecycle group whose bringup
-was aborted (watchdog:=false to disable).
+A watchdog (scripts/nav2_bringup_watchdog.py) finishes a lifecycle bringup that got stuck
+(aborted or hung manager) by driving the nodes directly (watchdog:=false to disable).
 
 Only the nodes needed for NavigateToPose are started (no docking/collision
 monitor/velocity smoother), so the controller publishes /cmd_vel directly.
