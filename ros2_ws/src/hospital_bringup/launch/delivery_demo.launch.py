@@ -8,6 +8,10 @@ Select controller:=rpp|dwb|mppi (default rpp). Explicit nav2_params:= takes prec
 
 Select search_strategy:=fixed|coverage_cost (default fixed).
 
+Failure-path demo: prep_time_s:= (virtual pharmacy, default 20) and prep_timeout_s:=
+(mission wait at the counter, default 120). E.g. prep_time_s:=600 prep_timeout_s:=30
+ends the mission as failed (preparation_timeout) and returns home.
+
 Select the world with layout:=hospital_lobby_layout.yaml (default hospital_layout.yaml,
 a file name in share/hospital_sim/config/). World, map, start pose and mission locations follow it.
 
@@ -22,6 +26,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Time
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -39,6 +44,8 @@ def generate_launch_description():
         DeclareLaunchArgument("headless", default_value="true"),
         DeclareLaunchArgument("search_strategy", default_value="fixed", choices=["fixed", "coverage_cost"]),
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
+        DeclareLaunchArgument("prep_time_s", default_value="20.0"),
+        DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
         DeclareLaunchArgument("nav2_params", default_value=[
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
 
@@ -56,7 +63,8 @@ def generate_launch_description():
         Node(package="delivery_mission", executable="qr_scanner_node", name="qr_scanner", output="screen",
              parameters=[sim_time]),
         Node(package="delivery_mission", executable="pharmacy_node", name="virtual_pharmacy", output="screen",
-             parameters=[sim_time, {"prep_time_s": 20.0}]),
+             parameters=[sim_time, {"prep_time_s": ParameterValue(LaunchConfiguration("prep_time_s"),
+                                                                   value_type=float)}]),
         Node(package="patient_perception", executable="appearance_node", name="appearance", output="screen",
              parameters=[sim_time, {"model_path": LaunchConfiguration("model_path"),
                                     "reference_dir": PathJoinSubstitution([data_dir, "reference"])}]),
@@ -65,5 +73,7 @@ def generate_launch_description():
         Node(package="delivery_mission", executable="mission_node", name="delivery_mission", output="screen",
              parameters=[sim_time, {"layout_file": layout,
                                     "search_strategy": LaunchConfiguration("search_strategy"),
+                                    "prep_timeout_s": ParameterValue(LaunchConfiguration("prep_timeout_s"),
+                                                                     value_type=float),
                                     "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"])}]),
     ])

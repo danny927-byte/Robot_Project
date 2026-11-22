@@ -706,3 +706,63 @@ PY
 - 수정(`hospital_bringup/config/nav2_mppi.yaml`): `GoalAngleCritic.threshold_to_consider` 0.5 → 0.15(도착 허용 거리와 같게). 위치를 먼저 맞추고 0.15 m 안에서 방향을 맞춘다. 도착 허용 거리·다른 critic·`vx_min`은 그대로.
 - 확인(서버, 같은 조건 5바퀴): MPPI 15/15, 진행 실패 0회, 바퀴당 109.9 s(RPP 109.4 s). 위치 오차 평균 대기실 0.047 / 약국 0.065 / 출발점 0.049 m(RPP 0.138 / 0.131 / 0.108 m). 2바퀴 사전 시험도 진행 실패 0회.
 - 미확인: 사람이 있는 대기실 접근(배송 데모)에서 MPPI 사용, 동적 장애물, 제어 연산 시간.
+
+## 피드백 전 시연: MPPI 배송·조제 시간 초과·약국 QR 위치 — 2026-11-23
+
+서버 Gazebo(`main` d7268f8 기반 브랜치 `docs/prefeedback-demos`), 실행마다 새 `data_dir`, `ROS_DOMAIN_ID`·`GZ_PARTITION` 격리, 띄운 프로세스 그룹만 정리(남은 프로세스 0). 시간은 미션 로그 시각(실제 시간) 기준, 주행 바퀴는 시뮬레이션 시간.
+
+**1. RPP 전체 배송 1회 (기본 설정)**: `done virtual_handover`, 처방 QR → 인계 133.5 s, 인계 36.5 s 뒤 출발점 도착. obs_1 HOLD(최고 0.204, 0.186) → obs_2 MATCH 0.892 → 2.5 m 재확인 MATCH 0.900 → 1.0 m 인계.
+
+**2. MPPI 전체 배송 — 약국 봉투 QR 실패와 수정**
+
+| 회차 | 설정 | 결과 | 약국 도착 자세 (AMCL) |
+|---|---|---|---|
+| 1 | 기존 (`yaw_goal_tolerance` 0.25, 약국 목표 (10.6, 7.1)) | `failed bag_unreadable:unreadable:no_qr` | 기록 없음 |
+| 2 | 같음 (진단 기록 추가) | 같은 실패 | 방향 약 1.21–1.31 rad (목표 1.571), 회전 중(0.375 rad/s) 도착 판정 |
+| 3 | `yaw_goal_tolerance` 0.1 | 같은 실패 | (10.60, 7.13), 방향 1.48 rad |
+| 4 | 0.1 + 약국 목표 (10.6, 6.9) | `done virtual_handover` | QR 전체가 보임 |
+
+- 원인: 스캔 순간 프레임(0.05–0.08 s 전, 오래된 프레임 아님)에서 봉투 QR이 잘렸다. 2회차는 방향 오차로 왼쪽이, 3회차는 방향은 맞았지만 MPPI가 목표에 정확히 서서 QR 판(y = 7.98)까지 0.85 m라 아래쪽이 화면 밖으로 나갔다(카메라 640×480, 수평 시야 60°). 그림: `figures/mppi_pharmacy_qr.png`.
+- RPP가 지금까지 통과한 이유: 목표 0.1 m 앞에 멈췄다(조제 시간 초과 시연에서 (10.52, 6.99), 방향 오차 0.26 rad). 거리가 멀어 방향이 틀어져도 QR이 화면 안에 들어왔다. 즉 약국 정지 위치가 카메라 기준으로 너무 가까웠고, RPP의 정지 오차가 이를 가리고 있었다.
+- 미션은 봉투 판독 3회를 0.2 s 안에 같은 장면에 대해 시도한다(재시도 사이에 이동·지연 없음). 이번 수정은 이를 바꾸지 않았다.
+- 수정: `hospital_sim/config/hospital_layout.yaml` 약국 목표 (10.6, 7.1) → (10.6, 6.9)(QR 판까지 약 1.1 m), `hospital_bringup/config/nav2_mppi.yaml` `yaw_goal_tolerance` 0.25 → 0.1. RPP 설정은 그대로.
+- 4회차 MPPI: 처방 QR → 인계 134.0 s. obs_1 HOLD(0.194, 0.198) → obs_2 MATCH 0.891 → 2.5 m 재확인 접근 4.6 s, MATCH 0.897 → 1.0 m 인계 접근 7.2 s → 인계 37.4 s 뒤 출발점(AMCL 0.05 m 안). "Failed to make progress"·회복 동작 0회.
+- 같은 설정의 RPP 1회: `done`, 134.2 s, 재확인 접근 7.2 s, 인계 접근 7.3 s, 인계 36.3 s 뒤 출발점(0.11 m 안), 진행 실패 0회. 외형 점수 HOLD 0.19 → MATCH 0.892 → 0.889.
+
+**3. 조제 시간 초과 실패 경로**
+
+- 조제 요청은 약국으로 출발할 때 나가고 약국까지 약 51 s가 걸려, 기본 조제 시간 20 s로는 도착 시 이미 준비 완료다. 매개변수는 노드 시작 때만 읽으므로 실행 중 `ros2 param set`으로는 바꿀 수 없다. 그래서 `delivery_demo.launch.py`에 launch 인자 `prep_time_s`(가상 약국, 기본 20)와 `prep_timeout_s`(미션 대기 한도, 기본 120)를 추가했다(노드 코드 수정 없음, 기본값은 기존과 같음).
+- 실행: `ros2 launch hospital_bringup delivery_demo.launch.py prep_time_s:=600.0 prep_timeout_s:=30.0` 후 `/delivery/start` (RPP).
+- 결과: `wait_ready` 진입 뒤 시뮬레이션 30.0 s에 `failed preparation_timeout`, 곧바로 `return_home`, 55 s 뒤 출발점 도착(AMCL (0.57, 1.58), 0.11 m). DB `deliveries` 상태 `failed`/`preparation_timeout`, 이벤트 5건(registered → register_appearance → to_pharmacy → wait_ready → failed).
+
+**4. 약국 목표 변경 뒤 주행 5바퀴 다시 측정** (`hospital.launch.py` + `nav2.launch.py controller:=…`, `experiment_runner.py --laps 5`, real-time factor 0.98)
+
+| 구간 | RPP 시간 평균 (최대) | MPPI 시간 평균 (최대) | 위치 오차 RPP / MPPI |
+|---|---|---|---|
+| 출발점 → 대기실 | 16.7 s (17.1) | 17.0 s (17.2) | 0.14 / 0.04 m |
+| 대기실 → 약국 | 37.6 s (38.0) | 38.2 s (38.5) | 0.14 / 0.05 m |
+| 약국 → 출발점 | 53.9 s (54.0) | 54.5 s (54.9) | 0.10 / 0.05 m |
+| 한 바퀴 | 108.2 s, 24.8 m | 109.7 s, 25.6 m | |
+
+- 두 제어기 모두 15/15 성공, "Failed to make progress" 0회. yaw 허용치를 0.1로 줄인 MPPI가 목표 앞에서 다시 멈추는 일은 없었다.
+- 기록된 방향 오차(RPP 평균 0.32–0.37, MPPI 0.17–0.20 rad)가 도착 허용치보다 크다. 실험 기록은 AMCL 추정 자세를 쓰는데 AMCL은 일정 거리·각도를 움직여야 갱신되므로 도착 순간의 값이 아닐 수 있다. 방향 정확도 비교에는 쓰지 않는다.
+- 원시 CSV: Git 제외 경로 `results/nav/ctrl_20261123-pharmacy69/{rpp,mppi}.csv`. 그림 `figures/nav_rpp_mppi.png`를 이 결과로 다시 그렸다.
+
+**검토했지만 적용하지 않은 대안** (원인이 정지 거리였으므로)
+
+- Nav2 RotationShimController + `rotate_to_goal_heading: true`: xy 허용치에 들어오면 제자리에서 목표 방향으로 회전([설정 문서](https://docs.nav2.org/configuration/packages/configuring-rotation-shim-controller.html), [navigation2 PR #4332](https://github.com/ros-navigation/navigation2/pull/4332)). 서버의 `ros-jazzy-nav2-rotation-shim-controller` 1.3.13에 해당 매개변수가 있다. 출발 시에도 제자리 회전이 들어가므로 주행 시간 재측정이 필요하다.
+- PathAlign·PathAngle·PathFollow critic의 `threshold_to_consider`를 도착 허용 거리에 맞추기: [atinfinity/kachaka_isaac_sim PR #74](https://github.com/atinfinity/kachaka_isaac_sim/pull/74)(후진 불가 로봇이 목표 앞에서 멈추던 문제를 GoalAngle·PathAlign·PathAngle·PathFollow 0.5 → 0.25로 해결). 우리는 GoalAngle만 0.15로 바꿨고 현재 진행 실패는 없다.
+- 도착 허용치 참고: [SimpleGoalChecker 문서](https://docs.nav2.org/configuration/packages/nav2_controller-plugins/simple_goal_checker.html)의 기본 yaw 0.25 rad. Nav2 기본 설정(`nav2_bringup/params/nav2_params.yaml`)은 MPPI에 `vx_min` -0.35(후진 허용)를 쓰고, 우리는 0.0.
+- 관련 상류 이슈: [navigation2 #5375](https://github.com/ros-navigation/navigation2/issues/5375)(차동 구동이 목표 근처 옆 오차를 못 고침).
+
+**시험 중 발견한 점**
+
+- `run_delivery_demo.sh`의 `ros2 topic echo /delivery/status`가 미션 노드보다 먼저 시작되면 "topic does not appear to be published yet"로 바로 끝나, 미션이 끝나도 스크립트가 `TIMEOUT`(900 s)까지 기다린다(이번 2회). 미션 결과는 launch 로그로 확인했고 launch 그룹을 SIGINT로 정리했다. 스크립트는 고치지 않았다(아래 미확인).
+- 02:05 서버가 크래시 후 재부팅됐다. 직전 1분간 커널에 nouveau `gr: TRAP_MP_EXEC ... [TIMEOUT]`·`PGRAPH TLB flush idle timeout fail`이 590회(채널 `gnome-shell`). 00:31에도 같은 크래시가 있었다. 시뮬레이션은 headless·소프트웨어 렌더링이라 GPU를 직접 쓰지 않지만, CPU 부하와의 관계는 확인하지 못했다. 진행 중이던 MPPI 바퀴 측정을 처음부터 다시 했다.
+
+**미확인**
+
+- 수정 설정의 배송 데모는 제어기당 1회뿐이다(성공률 미측정). 약국 목표 변경이 RPP 10회 성공률에 주는 영향도 다시 재지 않았다.
+- 약국 노드가 취소를 로그에 남기지 않아, 시간 초과 뒤 `CancelPreparation`이 약국에서 처리됐는지 로그로 확인하지 못했다.
+- 봉투 QR 판독 재시도 간격·자세 보정, `run_delivery_demo.sh` 상태 구독 경쟁 수정.
+- 사람이 움직이는 장면에서의 MPPI, 제어 연산 시간.
