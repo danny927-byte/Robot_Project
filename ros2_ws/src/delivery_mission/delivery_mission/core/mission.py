@@ -28,6 +28,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, List, Optional, Sequence
 
+from .search import STRATEGIES, SearchPlanner
+
 # ---- states -----------------------------------------------------------------
 IDLE = "idle"
 SCAN_PRESCRIPTION = "scan_prescription"
@@ -146,7 +148,11 @@ class MissionConfig:
     sensor_retry_s: float = 1.0
     sensor_wait_s: float = 60.0
 
+    search_strategy: str = "fixed"
+
     def validate(self) -> None:
+        if self.search_strategy not in STRATEGIES:
+            raise ValueError(f"unknown search strategy: {self.search_strategy}")
         if not self.observation_points:
             raise ValueError("at least one observation point is required")
         if not (0 < self.handover_standoff <= self.verify_standoff):
@@ -166,16 +172,17 @@ class _Counters:
     bag: int = 0
     nav_retry: int = 0
     approach: int = 0
-    point_index: int = 0
-    round: int = 0
     at_point: int = 0
     sensor_wait: int = 0     # not-ready retries in the current scan/register step
 
 
 class DeliveryMission:
-    def __init__(self, config: Optional[MissionConfig] = None) -> None:
+    def __init__(self, config: Optional[MissionConfig] = None, *, planner=None, position=None) -> None:
         self.config = config or MissionConfig()
         self.config.validate()
+        self.search = planner or SearchPlanner(self.config.observation_points, self.config.search_strategy,
+                                               search_rounds=self.config.search_rounds)
+        self.position = position or (lambda: (0.0, 0.0))
         self.state = IDLE
         self.reason = ""
         self.delivery_id: Optional[str] = None
@@ -234,19 +241,16 @@ class DeliveryMission:
         return True
 
     def _to_point(self) -> List[Any]:
-        points = self.config.observation_points
-        cmds = self._go(SEARCH_MOVE, f"point={points[self._c.point_index]} round={self._c.round}")
+        point = self.search.current
+        reason = f"point={point} round={self.search.round}"
+        cmds = self._go(SEARCH_MOVE, reason)
         self._c.at_point = 0
-        cmds.append(self._nav(points[self._c.point_index], purpose="observe"))
+        cmds.append(self._nav(point, purpose="observe"))
         return cmds
 
     def _next_point(self, why: str) -> List[Any]:
-        self._c.point_index += 1
-        if self._c.point_index >= len(self.config.observation_points):
-            self._c.point_index = 0
-            self._c.round += 1
-            if self._c.round >= self.config.search_rounds:
-                return self._fail(f"target_not_found:{why}")
+        if self.search.next_point(self.position()) is None:
+            return self._fail(f"target_not_found:{why}")
         return self._to_point()
 
     # ---- events ---------------------------------------------------------
@@ -325,9 +329,9 @@ class DeliveryMission:
             self._wait_started = None
             return cmds
         if self.state == TO_WAITING_ROOM:
-            self._c.point_index, self._c.round = 0, 0
-            return self._to_point()
+            return self._next_point("no_visible_seats")
         if self.state == SEARCH_MOVE:
+            self.search.observe()
             cmds = self._go(SEARCH_OBSERVE)
             cmds.append(FindTarget(self.delivery_id))  # type: ignore[arg-type]
             return cmds
