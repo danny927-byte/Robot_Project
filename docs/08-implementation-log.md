@@ -676,6 +676,7 @@ PY
 - 추가: `hospital_lobby`(18 × 22 m, 로비·폭 5 m 복도·대기실·약국, 정지 행인 2명). `hospital_small`은 그대로 두고 launch 인자 `layout:=hospital_lobby_layout.yaml`로 고른다(`hospital.launch.py`, `nav2.launch.py`, `delivery_demo.launch.py`). Nav2 지도는 레이아웃의 `world_name`, AMCL 초기 위치는 `robot_spawn`을 따른다.
 - 생성기: `--layout`, 선택 키 `sign`·`passersby`. `hospital_small` 생성물은 다시 만들어도 바이트 단위로 같다(`git status` 변화 없음).
 - 자산: 행인 옷 색 변형 `passerby_gray`(0.5/0.5/0.5), `passerby_navy`(0.10/0.15/0.45). 환자 색과 채널 최대 차이 0.3 초과를 테스트로 고정.
+- 약국 정지 위치: 처음 (9.0, 19.0)(봉투 QR 판까지 0.88 m)으로 두었으나, PR #31이 기존 월드에서 이 거리면 QR 아래쪽이 잘린다고 확인하고 1.08 m로 옮겨 로비 월드도 (9.0, 18.8)로 맞췄다(2026-11-23, `main` 병합 뒤).
 - 기존 실패 수정: `main`에서 `test_qr_textures_decode`가 실패하고 있었다. 이 서버의 OpenCV 4.6이 원본 크기 처방 QR 텍스처(636 px, 12 px/모듈)를 읽지 못하고 0.25–0.75배로 줄이면 읽는다. 텍스처 검사(`generate_world.texture_decodes`)만 절반 크기 재시도를 허용했다. 카메라 프레임 디코더(`delivery_mission.core.qr`)는 바꾸지 않았다.
 
 **확인 (서버, ROS·Gazebo 없이)**

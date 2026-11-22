@@ -61,7 +61,7 @@ qr_boards:
 sign: [9.0, 0.08, 1.8]
 locations:
   home: [1.0, 3.0, 0.0]
-  pharmacy: [9.0, 19.0, 1.5708]
+  pharmacy: [9.0, 18.8, 1.5708]   # 1.08 m from the bag QR board, same as hospital_layout.yaml (PR #31)
   waiting_room: [7.5, 9.25, 3.1416]
   obs_1: [2.5, 8.0, 1.5708]
   obs_2: [4.5, 8.0, 1.5708]
