@@ -54,12 +54,13 @@ HOLD = "hold"
 # ---- commands (executed by the ROS node) -------------------------------------
 @dataclass(frozen=True)
 class ScanPrescription:
-    pass
+    delay_s: float = 0.0
 
 
 @dataclass(frozen=True)
 class RegisterAppearance:
     delivery_id: str
+    delay_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,7 @@ class CancelPreparation:
 @dataclass(frozen=True)
 class ScanBag:
     delivery_id: str
+    delay_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -139,6 +141,10 @@ class MissionConfig:
     prep_poll_s: float = 2.0
     prep_timeout_s: float = 120.0
     home_place: str = "home"
+    # Camera/service not ready yet (no_image, stale_image, service_unavailable) right after launch:
+    # wait and retry without using up the read attempts, for at most sensor_wait_s per step.
+    sensor_retry_s: float = 1.0
+    sensor_wait_s: float = 60.0
 
     def validate(self) -> None:
         if not self.observation_points:
@@ -163,6 +169,7 @@ class _Counters:
     point_index: int = 0
     round: int = 0
     at_point: int = 0
+    sensor_wait: int = 0     # not-ready retries in the current scan/register step
 
 
 class DeliveryMission:
@@ -212,6 +219,20 @@ class DeliveryMission:
     def _ignore(self, event: str) -> List[Any]:
         return []
 
+    @staticmethod
+    def _not_ready(reason: str) -> bool:
+        return any(k in reason for k in ("no_image", "stale_image", "service_unavailable"))
+
+    def _wait_sensor(self, reason: str) -> bool:
+        """True (and count one retry) while the camera/service may still be starting."""
+        if not self._not_ready(reason):
+            return False
+        limit = max(1, int(self.config.sensor_wait_s / max(self.config.sensor_retry_s, 1e-3)))
+        if self._c.sensor_wait >= limit:
+            return False
+        self._c.sensor_wait += 1
+        return True
+
     def _to_point(self) -> List[Any]:
         points = self.config.observation_points
         cmds = self._go(SEARCH_MOVE, f"point={points[self._c.point_index]} round={self._c.round}")
@@ -254,11 +275,14 @@ class DeliveryMission:
         if delivery_id is None:
             if reason.startswith("duplicate"):
                 return self._go(FAILED, reason)
+            if self._wait_sensor(reason):
+                return [ScanPrescription(delay_s=self.config.sensor_retry_s)]
             self._c.scan += 1
             if self._c.scan >= self.config.max_scan_attempts:
                 return self._go(FAILED, f"prescription_unreadable:{reason}")
             return [ScanPrescription()]
         self.delivery_id = delivery_id
+        self._c.sensor_wait = 0
         cmds = self._go(REGISTER_APPEARANCE)
         cmds.append(RegisterAppearance(delivery_id))
         return cmds
@@ -267,6 +291,8 @@ class DeliveryMission:
         if self.state != REGISTER_APPEARANCE:
             return self._ignore("appearance")
         if not ok:
+            if self._wait_sensor(reason):
+                return [RegisterAppearance(self.delivery_id, delay_s=self.config.sensor_retry_s)]  # type: ignore[arg-type]
             self._c.register += 1
             if self._c.register >= self.config.max_register_attempts:
                 return self._fail(f"appearance_registration_failed:{reason}")
@@ -321,6 +347,7 @@ class DeliveryMission:
         if self._wait_started is None:
             self._wait_started = now_s
         if status == "ready":
+            self._c.sensor_wait = 0
             cmds = self._go(SCAN_BAG)
             cmds.append(ScanBag(self.delivery_id))  # type: ignore[arg-type]
             return cmds
@@ -339,6 +366,8 @@ class DeliveryMission:
             return cmds
         if reason in ("package_mismatch", "prescription_mismatch"):
             return self._fail(f"bag_mismatch:{reason}")   # wrong bag: never retry into a delivery
+        if self._wait_sensor(reason):
+            return [ScanBag(self.delivery_id, delay_s=self.config.sensor_retry_s)]  # type: ignore[arg-type]
         self._c.bag += 1
         if self._c.bag >= self.config.max_scan_attempts:
             return self._fail(f"bag_unreadable:{reason}")

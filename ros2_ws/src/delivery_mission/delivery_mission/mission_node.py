@@ -180,7 +180,10 @@ class MissionNode(Node):
         self.status_pub.publish(msg)
         self.get_logger().info(f"[{msg.delivery_id or '-'}] {cmd.state} {cmd.reason}")
 
-    def _do_ScanPrescription(self, _cmd):
+    def _do_ScanPrescription(self, cmd):
+        if cmd.delay_s > 0:  # camera not ready yet: retry on the wall clock (/clock may not run yet)
+            self._wall_later(cmd.delay_s, lambda: self._do_ScanPrescription(M.ScanPrescription()))
+            return
         req = ScanQr.Request(expected_kind="prescription")
 
         def ok(res):
@@ -201,6 +204,10 @@ class MissionNode(Node):
         self._call("scan", req, ok, lambda e: self._run(self.mission.on_prescription(None, e)))
 
     def _do_RegisterAppearance(self, cmd):
+        if cmd.delay_s > 0:
+            self._wall_later(cmd.delay_s, lambda: self._do_RegisterAppearance(M.RegisterAppearance(cmd.delivery_id)))
+            return
+
         def ok(res):
             if res.success:
                 self.appearance_path = res.appearance_path
@@ -227,6 +234,10 @@ class MissionNode(Node):
                    lambda e: self.get_logger().warn(e))
 
     def _do_ScanBag(self, cmd):
+        if cmd.delay_s > 0:
+            self._wall_later(cmd.delay_s, lambda: self._do_ScanBag(M.ScanBag(cmd.delivery_id)))
+            return
+
         def scanned(res):
             if not res.found:
                 self._run(self.mission.on_bag(False, f"unreadable:{res.reason}"))

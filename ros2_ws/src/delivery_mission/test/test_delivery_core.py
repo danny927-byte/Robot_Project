@@ -300,6 +300,36 @@ class MissionTests(unittest.TestCase):
         m.on_prescription(None, "no_qr")
         self.assertEqual((m.state, m.reason), (M.FAILED, "prescription_unreadable:no_qr"))
 
+    def test_camera_not_ready_waits_instead_of_failing(self):
+        m = M.DeliveryMission(M.MissionConfig(max_scan_attempts=2, sensor_retry_s=1.0, sensor_wait_s=3.0))
+        m.start()
+        for _ in range(3):                                   # no_image right after launch: wait, no attempt used
+            cmds = m.on_prescription(None, "no_image")
+            self.assertEqual(kinds(cmds), ["ScanPrescription"])
+            self.assertEqual(cmds[0].delay_s, 1.0)
+        self.assertEqual(m.state, M.SCAN_PRESCRIPTION)
+        self.assertEqual(kinds(m.on_prescription("D1")), ["RegisterAppearance"])
+        cmds = m.on_appearance(False, "stale_image:2.10s")    # fresh wait budget per step
+        self.assertEqual((kinds(cmds), cmds[0].delay_s), (["RegisterAppearance"], 1.0))
+        self.assertEqual(m.state, M.REGISTER_APPEARANCE)
+
+    def test_camera_wait_is_bounded(self):
+        m = M.DeliveryMission(M.MissionConfig(max_scan_attempts=1, sensor_retry_s=1.0, sensor_wait_s=2.0))
+        m.start()
+        m.on_prescription(None, "service_unavailable:/delivery/scan_qr")
+        m.on_prescription(None, "no_image")
+        m.on_prescription(None, "no_image")                   # wait budget used up -> normal attempt
+        self.assertEqual((m.state, m.reason), (M.FAILED, "prescription_unreadable:no_image"))
+
+    def test_bag_no_image_waits(self):
+        m = self.m
+        m.start(); m.on_prescription("D1")
+        m.on_nav_result(nav(m.on_appearance(True)).tag, True)
+        m.on_preparation_status("ready", 0)
+        cmds = m.on_bag(False, "unreadable:no_image")
+        self.assertEqual((kinds(cmds), cmds[0].delay_s), (["ScanBag"], m.config.sensor_retry_s))
+        self.assertEqual(m.state, M.SCAN_BAG)
+
     def test_lost_target_researches_then_fails(self):
         m = self.m
         cmds = self._to_waiting_room()
