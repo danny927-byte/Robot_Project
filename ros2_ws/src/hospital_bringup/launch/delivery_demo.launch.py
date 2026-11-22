@@ -6,6 +6,8 @@
 
 Select controller:=rpp|dwb|mppi (default rpp). Explicit nav2_params:= takes precedence.
 
+Select search_strategy:=fixed|coverage_cost (default fixed).
+
 Runtime data (DB, reference images) go to ``data_dir`` (default ./data, Git-ignored
 subfolders runtime/ and reference/). Run from the repository root.
 """
@@ -30,6 +32,7 @@ def generate_launch_description():
         DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),
+        DeclareLaunchArgument("search_strategy", default_value="fixed", choices=["fixed", "coverage_cost"]),
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
         DeclareLaunchArgument("nav2_params", default_value=[
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
@@ -54,5 +57,6 @@ def generate_launch_description():
              output="screen", parameters=[sim_time]),
         Node(package="delivery_mission", executable="mission_node", name="delivery_mission", output="screen",
              parameters=[sim_time, {"layout_file": layout,
+                                    "search_strategy": LaunchConfiguration("search_strategy"),
                                     "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"])}]),
     ])
