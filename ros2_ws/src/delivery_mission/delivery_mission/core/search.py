@@ -13,10 +13,8 @@ def layout_geometry(layout):
         name: ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
         for name, box in layout["furniture"].items() if name.startswith("waiting_chair_")
     }
-    # Use only the declared seat coordinates, without actor names or live poses.
-    extra = sorted({tuple(spec["seat"][:2]) for spec in layout.get("people", {}).values()
-                    if "seat" in spec} - set(seats.values()))
-    seats.update({f"seat_{i}": xy for i, xy in enumerate(extra, 1)})
+    # Seats come from the furniture only. ``people`` (where each patient sits or is
+    # scripted to move) is scenario ground truth and must not steer the search.
     return points, seats, layout["walls"]
 
 

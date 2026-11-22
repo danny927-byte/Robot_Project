@@ -73,3 +73,11 @@ def test_current_layout_visibility_table():
     print("| 관찰 지점 | 보이는 좌석 |\n| --- | --- |")
     for name, point in points.items():
         print(f"| {name} | {', '.join(sorted(visible_seats(point, seats, walls))) or '없음'} |")
+
+
+def test_layout_seats_ignore_scenario_people():
+    layout = {"locations": {"obs_1": [0, 0, 0]}, "walls": [],
+              "furniture": {"waiting_chair_0": [0, 0, 2, 2, 1], "desk": [5, 5, 6, 6, 1]},
+              "people": {"target": {"pose": [9, 9, 0], "seat": [7, 7, 0]}}}
+    _, seats, _ = layout_geometry(layout)
+    assert seats == {"waiting_chair_0": (1.0, 1.0)}
