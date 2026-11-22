@@ -652,3 +652,19 @@ PY
 - 실제 rmw 응답 시간 초과로 관리자가 멈춘 상황에서의 복구(SIGSTOP으로 대신 시험). 실패 빈도가 1/10 수준이라 감시 노드 개입이 있는 전체 데모는 아직 보지 못했다.
 - 감시 노드가 노드를 직접 켠 뒤 원래 관리자가 깨어날 때의 동작(bond 재연결 여부).
 - 배송 도중 위치 추정 그룹이 다시 켜질 때 AMCL 초기 위치(앞 절 한계와 같음).
+
+## 대기실 탐색 전략 Gazebo 비교 — 2026-11-22
+
+- 수정: `layout_geometry`가 `people`의 `seat`(대상 환자가 약국 왕복 중 옮겨 가도록 시나리오에 정한 자리, `waiting_chair_2`와 같은 의자)를 별도 좌석 `seat_1`로 넣어 `coverage_cost`가 대상이 있는 obs_2를 높게 평가했다. 좌석은 가구(`waiting_chair_*`)에서만 만든다. 다시 계산한 가시성: obs_1 = chair 0·1, obs_2 = chair 1·2, obs_3 = chair 0·1·2.
+- 오프라인(기하 모델, 의자 3개, 대기실 출발): fixed 이동 2.803/2.136 m(평균/중앙), 방문 1.333/1; coverage_cost 1.817/1.817 m, 방문 1/1.
+- Gazebo 전체 데모(서버, RPP, 기본값, launch 직후 시작, 실행마다 새 `data_dir`):
+
+| 전략 | 결과 | 관찰 지점 | 미션 시간 (실제 s) |
+|---|---|---|---|
+| fixed | 3/3 done | obs_1 → obs_2 (2회), obs_1 → obs_2 → obs_2 (1회) | 146.1, 147.9, 159.7 |
+| coverage_cost | 3/3 done (+ 1회 Nav2 실패, 아래) | obs_3 (3회 모두) | 130.8, 131.7, 132.5 |
+
+- coverage_cost는 obs_3 한 곳에서 대상(MATCH 0.886–0.891)을 찾아 fixed보다 약 15 s 빨랐다. fixed는 obs_1에서 HOLD(최고 0.19–0.21) 뒤 obs_2에서 MATCH. obs_3에서 세 사람이 모두 검출되어 기하 모델 예상과 맞았다.
+- fixed 1회는 2.5 m 재확인에서 MATCH였지만 위치(깊이)가 없어 관찰 지점으로 돌아갔다(설계대로), 다시 접근해 인계.
+- coverage_cost 1회는 `failed: nav_failed:pharmacy:nav2_not_ready:no_action_server`. `controller_server` change_state 응답 유실로 주행 관리자가 멈춘 경우로, 이 실행은 `main` 병합 전이라 이전(RESET/STARTUP) 감시 노드였다. PR #28 수정이 다루는 경우와 같다. `main`을 병합한 빌드로 1회 더 돌려 done.
+- 한계: 회당 3회로 적다. 대상 좌석은 시나리오상 한 곳(waiting_chair_2)뿐이라 좌석을 바꾼 비교는 오프라인 계산만 있다. 가구·사람에 의한 가림은 이 배치에서 문제되지 않았다.

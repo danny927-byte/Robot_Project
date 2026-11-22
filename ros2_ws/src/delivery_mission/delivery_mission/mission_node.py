@@ -17,7 +17,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 import yaml
 from action_msgs.msg import GoalStatus
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
 from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from rclpy.action import ActionClient
@@ -32,6 +32,7 @@ from delivery_interfaces.srv import (
     RequestPreparation, ScanQr, VerifyBag,
 )
 from delivery_mission.core import mission as M
+from delivery_mission.core.search import MAX_RANGE, SearchPlanner, layout_geometry
 from delivery_mission.core.payloads import PayloadError, parse_prescription
 from delivery_mission.core.store import DeliveryStore, DuplicatePrescription
 
@@ -48,6 +49,8 @@ class MissionNode(Node):
         p("db_path", "data/runtime/deliveries.db")
         p("map_frame", "map")
         p("observation_points", ["obs_1", "obs_2", "obs_3"])
+        p("search_strategy", "fixed")
+        p("search_max_range", MAX_RANGE)
         p("search_rounds", 2)
         p("observations_per_point", 2)
         p("prep_timeout_s", 120.0)
@@ -63,11 +66,14 @@ class MissionNode(Node):
         if not layout_file:
             raise RuntimeError("parameter layout_file is required (hospital_sim/config/hospital_layout.yaml)")
         with open(layout_file, encoding="utf-8") as f:
-            self.locations = yaml.safe_load(f)["locations"]
+            layout = yaml.safe_load(f)
+        self.locations = layout["locations"]
+        self.search_geometry = layout_geometry(layout)
         self.map_frame = self.get_parameter("map_frame").value
         self.store = DeliveryStore(self.get_parameter("db_path").value)
         self.mission_config = M.MissionConfig(
             observation_points=tuple(self.get_parameter("observation_points").value),
+            search_strategy=self.get_parameter("search_strategy").value,
             search_rounds=self.get_parameter("search_rounds").value,
             observations_per_point=self.get_parameter("observations_per_point").value,
             prep_timeout_s=self.get_parameter("prep_timeout_s").value,
@@ -78,7 +84,11 @@ class MissionNode(Node):
                    if n not in self.locations]
         if missing:
             raise RuntimeError(f"locations missing in layout: {missing}")
-        self.mission = M.DeliveryMission(self.mission_config)
+        self.mission = self._new_mission()
+        self._amcl_xy = None
+        self._last_goal_xy = tuple(self.locations["home"][:2])
+        self.create_subscription(PoseWithCovarianceStamped, "/amcl_pose", self._on_amcl,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.prescription_payload = ""
         self.appearance_path = ""
         self.goal_handle = None
@@ -107,12 +117,31 @@ class MissionNode(Node):
         self.get_logger().info("ready: call /delivery/start")
 
     # ---- service entry points ------------------------------------------------
+    def _new_mission(self):
+        config = self.mission_config
+        points, seats, walls = self.search_geometry
+        max_range = self.get_parameter("search_max_range").value
+        if not math.isfinite(max_range) or max_range <= 0:
+            raise ValueError("search_max_range must be positive and finite")
+        planner = SearchPlanner(config.observation_points, config.search_strategy, points=points,
+                                seats=seats, walls=walls, max_range=max_range,
+                                search_rounds=config.search_rounds)
+        return M.DeliveryMission(config, planner=planner, position=self._search_position)
+
+    def _on_amcl(self, message):
+        if message.header.frame_id == self.map_frame:
+            position = message.pose.pose.position
+            self._amcl_xy = (position.x, position.y)
+
+    def _search_position(self):
+        return self._amcl_xy or self._last_goal_xy
+
     def _srv_start(self, _req, res):
         if self.mission.state not in (M.IDLE,) + M.TERMINAL:
             res.success, res.message = False, f"busy ({self.mission.state})"
             return res
         if self.mission.state in M.TERMINAL:
-            self.mission = M.DeliveryMission(self.mission_config)
+            self.mission = self._new_mission()
         self._run(self.mission.start())
         res.success, res.message = True, "started"
         return res
@@ -290,6 +319,12 @@ class MissionNode(Node):
             pose.pose.position.x, pose.pose.position.y = float(x), float(y)
             q = _yaw_to_quat(float(yaw))
             pose.pose.orientation.x, pose.pose.orientation.y, pose.pose.orientation.z, pose.pose.orientation.w = q
+        self._last_goal_xy = (pose.pose.position.x, pose.pose.position.y)
+        if cmd.purpose == "observe":
+            search = self.mission.search
+            self.get_logger().info(
+                f"search strategy={search.strategy} round={search.round + 1} "
+                f"index={search.index} point={cmd.place} sim_s={self.get_clock().now().nanoseconds / 1e9:.3f}")
         tag = cmd.tag
         self._latest_nav_tag = tag
         self.get_logger().info(f"nav#{tag} {cmd.purpose} -> {cmd.place or 'pose'} "
