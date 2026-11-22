@@ -668,3 +668,21 @@ PY
 - fixed 1회는 2.5 m 재확인에서 MATCH였지만 위치(깊이)가 없어 관찰 지점으로 돌아갔다(설계대로), 다시 접근해 인계.
 - coverage_cost 1회는 `failed: nav_failed:pharmacy:nav2_not_ready:no_action_server`. `controller_server` change_state 응답 유실로 주행 관리자가 멈춘 경우로, 이 실행은 `main` 병합 전이라 이전(RESET/STARTUP) 감시 노드였다. PR #28 수정이 다루는 경우와 같다. `main`을 병합한 빌드로 1회 더 돌려 done.
 - 한계: 회당 3회로 적다. 대상 좌석은 시나리오상 한 곳(waiting_chair_2)뿐이라 좌석을 바꾼 비교는 오프라인 계산만 있다. 가구·사람에 의한 가림은 이 배치에서 문제되지 않았다.
+
+## MPPI 목표 앞 정지 원인과 수정 — 2026-11-23
+
+- 증상(2026-11-22 비교): MPPI 5바퀴 중 목표 15개 가운데 7개에서 "Failed to make progress" 뒤 회복 동작(회전·대기·후진)으로 도착, 바퀴당 282.4 s(RPP 109.4 s).
+- 위치 확인: MPPI 2바퀴를 돌리며 `/amcl_pose`·`/odom`·`/cmd_vel`을 0.2 s마다 기록하고 진행 실패 시각과 맞췄다. 25회 모두 목표 바로 옆이었다.
+
+| 목표 | 멈춘 위치 | 목표까지 | 목표 방향(로봇 기준) | 방향 차이 |
+|---|---|---|---|---|
+| 약국 (10.60, 7.10) | (10.41, 7.06), (10.45, 7.24) | 0.19–0.21 m | 오른쪽 0.15–0.19 m | 0.04 rad |
+| 대기실 (3.25, 4.00) | (3.09, 3.93), (3.13, 4.14) | 0.18–0.19 m | 오른쪽 0.11–0.15 m | 0.12–0.18 rad |
+| 출발점 (0.50, 1.50) | (0.70, 1.55) | 0.21 m | 뒤 0.20 m | 0.08 rad |
+
+  속도 명령은 0이었고, 가장 가까운 벽까지 0.9–1.2 m라 장애물 비용 때문은 아니다. 그림: `docs/figures/mppi_stuck_before.png`.
+- 원인: Nav2 MPPI는 목표 0.5 m 안에서 경로 관련 critic(PathAlign·PathAngle·PreferForward)을 끄고 GoalCritic·GoalAngleCritic에 맡긴다. GoalAngleCritic의 `threshold_to_consider` 0.5 m 안에서는 목표 방향과 다른 방향을 벌점으로 주므로, 차동 구동 로봇이 목표 방향을 이미 맞춘 채 목표가 옆에 0.15–0.2 m 있으면 돌아서 다가가는 궤적보다 서 있는 쪽이 싸진다(`vx_min` 0으로 후진도 없음). 도착 판정 `xy_goal_tolerance`는 0.15 m라 그 자리에서는 도착이 아니다.
+- 참고 자료: Nav2 Jazzy MPPI 설정 문서(critic별 `threshold_to_consider`와 0.5 m에서 goal critic으로 넘기는 구조), navigation2 이슈 #5375(차동 구동이 목표 근처 옆 오차를 못 고쳐 후진·실패 반복, 해결 기록 없음).
+- 수정(`hospital_bringup/config/nav2_mppi.yaml`): `GoalAngleCritic.threshold_to_consider` 0.5 → 0.15(도착 허용 거리와 같게). 위치를 먼저 맞추고 0.15 m 안에서 방향을 맞춘다. 도착 허용 거리·다른 critic·`vx_min`은 그대로.
+- 확인(서버, 같은 조건 5바퀴): MPPI 15/15, 진행 실패 0회, 바퀴당 109.9 s(RPP 109.4 s). 위치 오차 평균 대기실 0.047 / 약국 0.065 / 출발점 0.049 m(RPP 0.138 / 0.131 / 0.108 m). 2바퀴 사전 시험도 진행 실패 0회.
+- 미확인: 사람이 있는 대기실 접근(배송 데모)에서 MPPI 사용, 동적 장애물, 제어 연산 시간.
