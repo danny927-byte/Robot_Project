@@ -26,18 +26,25 @@ CAM_Z = 1.0
 VFOV = 2 * math.atan(math.tan(HFOV / 2) * 480 / 640)
 
 
-def load():
-    with open(os.path.join(PKG, "config", "hospital_layout.yaml"), encoding="utf-8") as f:
-        return yaml.safe_load(f)
+PASSERBY_HALF_WIDTH = 0.3
+PASSING_GAP = 0.6  # free width beside a passer-by: robot diameter 0.44 m + margin
 
 
-class LayoutTests(unittest.TestCase):
+def load(name="hospital_layout.yaml"):
+    return gw.load_layout(os.path.join(PKG, "config", name))
+
+
+class LayoutChecks:
+    """Checks shared by every layout; subclasses set LAYOUT_FILE."""
+    LAYOUT_FILE = None
+
     @classmethod
     def setUpClass(cls):
-        cls.layout = load()
+        cls.layout = load(cls.LAYOUT_FILE)
+        cls.world_name = cls.layout["world_name"]
         cls.res = cls.layout["map_resolution"]
-        cls.pgm = cv2.imread(os.path.join(PKG, "maps", "hospital_small.pgm"), cv2.IMREAD_UNCHANGED)
-        with open(os.path.join(PKG, "maps", "hospital_small.yaml"), encoding="utf-8") as f:
+        cls.pgm = cv2.imread(os.path.join(PKG, "maps", f"{cls.world_name}.pgm"), cv2.IMREAD_UNCHANGED)
+        with open(os.path.join(PKG, "maps", f"{cls.world_name}.yaml"), encoding="utf-8") as f:
             meta = yaml.safe_load(f)
         cls.origin = meta["origin"]
         free = cls.pgm == 254
@@ -69,7 +76,7 @@ class LayoutTests(unittest.TestCase):
 
     def test_committed_files_match_layout(self):
         self.assertTrue(np.array_equal(self.pgm, gw.occupancy(self.layout)), "re-run generate_world.py")
-        with open(os.path.join(PKG, "worlds", "hospital_small.sdf"), encoding="utf-8") as f:
+        with open(os.path.join(PKG, "worlds", f"{self.world_name}.sdf"), encoding="utf-8") as f:
             self.assertEqual(f.read(), gw.world_sdf(self.layout), "re-run generate_world.py")
 
     def test_locations_free_and_connected(self):
@@ -137,7 +144,42 @@ class LayoutTests(unittest.TestCase):
     def test_qr_textures_decode(self):
         for name, spec in self.layout["qr_boards"].items():
             img = cv2.imread(os.path.join(PKG, "models", name, "materials", "textures", "qr.png"), cv2.IMREAD_GRAYSCALE)
-            self.assertEqual(gw.decode_qr(img), [gw.qr_payload(spec)])
+            self.assertTrue(gw.texture_decodes(img, gw.qr_payload(spec)), name)
+
+    def test_passersby_in_world_and_not_patients(self):
+        world = gw.world_sdf(self.layout)
+        for name, spec in self.layout.get("passersby", {}).items():
+            with self.subTest(passerby=name):
+                self.assertIn(f"<name>{name}</name>", world)
+                self.assertIn(f"model://{spec['asset']}", world)
+                self.assertNotIn(name, self.layout["people"])
+                self.assertNotIn("seat", spec)
+
+    def test_passersby_leave_corridor_passable(self):
+        free = self.pgm == 254
+        for name, spec in self.layout.get("passersby", {}).items():
+            x, y, _ = spec["pose"]
+            row, col = self.cell(x, y)
+            with self.subTest(passerby=name):
+                self.assertTrue(free[row, col], f"{name} stands inside a wall or furniture")
+                left = col
+                while left > 0 and free[row, left - 1]:
+                    left -= 1
+                right = col
+                while right < free.shape[1] - 1 and free[row, right + 1]:
+                    right += 1
+                x_left = self.origin[0] + left * self.res
+                x_right = self.origin[0] + (right + 1) * self.res
+                gap = max(x - PASSERBY_HALF_WIDTH - x_left, x_right - (x + PASSERBY_HALF_WIDTH))
+                self.assertGreaterEqual(gap, PASSING_GAP, f"{name} blocks the corridor")
+
+
+class SmallHospitalLayoutTests(LayoutChecks, unittest.TestCase):
+    LAYOUT_FILE = "hospital_layout.yaml"
+
+
+class LobbyHospitalLayoutTests(LayoutChecks, unittest.TestCase):
+    LAYOUT_FILE = "hospital_lobby_layout.yaml"
 
 
 if __name__ == "__main__":

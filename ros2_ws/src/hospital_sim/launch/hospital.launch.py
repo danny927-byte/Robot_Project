@@ -2,6 +2,10 @@
 
     ros2 launch hospital_sim hospital.launch.py
     ros2 launch hospital_sim hospital.launch.py headless:=false   # GUI on a desktop session
+    ros2 launch hospital_sim hospital.launch.py layout:=hospital_lobby_layout.yaml
+
+``layout`` is a file name in share/hospital_sim/config/ (default hospital_layout.yaml);
+the world, robot spawn pose and scenario all come from it.
 
 Gazebo runs with LIBGL_ALWAYS_SOFTWARE=1 (server GPU G210/nouveau, AGENTS.md).
 The world sets render_engine=ogre for sensors, but the GUI picks its own engine and
@@ -14,17 +18,40 @@ import os
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import AppendEnvironmentVariable, DeclareLaunchArgument, ExecuteProcess, SetEnvironmentVariable
+from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument, ExecuteProcess, OpaqueFunction,
+                            SetEnvironmentVariable)
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
+def layout_path(name):
+    """Absolute path of a layout file name in share/hospital_sim/config/ (fails loudly if missing)."""
+    path = os.path.join(get_package_share_directory("hospital_sim"), "config", name)
+    if not os.path.isfile(path):
+        raise RuntimeError(f"layout not found: {path}")
+    return path
+
+
+def load_layout(path):
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
 def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument("headless", default_value="true", description="true: gz sim -s (no GUI)"),
+        DeclareLaunchArgument("scenario", default_value="true", description="move patient_a to the waiting room"),
+        DeclareLaunchArgument("layout", default_value="hospital_layout.yaml",
+                              description="layout file in share/hospital_sim/config/"),
+        OpaqueFunction(function=_launch_setup),
+    ])
+
+
+def _launch_setup(context):
     share = get_package_share_directory("hospital_sim")
-    layout_file = os.path.join(share, "config", "hospital_layout.yaml")
-    with open(layout_file, encoding="utf-8") as f:
-        layout = yaml.safe_load(f)
+    layout_file = layout_path(LaunchConfiguration("layout").perform(context))
+    layout = load_layout(layout_file)
     assets = os.path.join(share, "models", "public_assets")
     if not os.path.isfile(os.path.join(assets, "READY.json")):
         raise RuntimeError("Public models missing. Run python3 ros2_ws/src/hospital_sim/scripts/prepare_assets.py, then rebuild hospital_sim")
@@ -39,9 +66,7 @@ def generate_launch_description():
                                "--roll", str(rpy[0]), "--pitch", str(rpy[1]), "--yaw", str(rpy[2]),
                                "--frame-id", parent, "--child-frame-id", child])
 
-    return LaunchDescription([
-        DeclareLaunchArgument("headless", default_value="true", description="true: gz sim -s (no GUI)"),
-        DeclareLaunchArgument("scenario", default_value="true", description="move patient_a to the waiting room"),
+    return [
         SetEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE", "1"),
         AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.join(share, "models")),
         AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", assets),
@@ -64,4 +89,4 @@ def generate_launch_description():
 
         Node(package="hospital_sim", executable="scenario_node.py", name="scenario", output="screen",
              parameters=[{"layout_file": layout_file, **sim_time}], condition=IfCondition(LaunchConfiguration("scenario"))),
-    ])
+    ]

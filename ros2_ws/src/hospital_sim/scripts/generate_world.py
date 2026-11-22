@@ -2,10 +2,11 @@
 """Generate the small hospital world, its static map and QR textures from one layout.
 
     python3 ros2_ws/src/hospital_sim/scripts/generate_world.py          # from the repo root
+    python3 ros2_ws/src/hospital_sim/scripts/generate_world.py --layout hospital_lobby_layout.yaml
 
-Inputs : hospital_sim/config/hospital_layout.yaml, data/examples/prescription.json
-Outputs: hospital_sim/worlds/hospital_small.sdf
-         hospital_sim/maps/hospital_small.pgm + .yaml   (walls + furniture only, no people:
+Inputs : hospital_sim/config/<layout> (default hospital_layout.yaml), data/examples/prescription.json
+Outputs: hospital_sim/worlds/<world_name>.sdf
+         hospital_sim/maps/<world_name>.pgm + .yaml    (walls + furniture only, no people:
                                                         the map is built before people are placed)
          hospital_sim/models/qr_*/materials/textures/qr.png, model.config
 
@@ -20,6 +21,8 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Sequence, Tuple
 from xml.sax.saxutils import escape
+
+import argparse
 
 import cv2
 import numpy as np
@@ -90,6 +93,19 @@ def mannequin_model(name: str, spec) -> str:
             f"<static>true</static><pose>{x} {y} 0 0 0 {yaw}</pose></include>")
 
 
+def texture_decodes(img: np.ndarray, text: str) -> bool:
+    """True if the QR texture reads back as ``text``.
+
+    OpenCV 4.6 (Ubuntu 24.04) fails on the full-size synthetic texture (12 px/module)
+    but reads it once downscaled, so a half-size retry is allowed. Camera frames are
+    decoded elsewhere (delivery_mission.core.qr) and are not affected.
+    """
+    if decode_qr(img) == [text]:
+        return True
+    half = cv2.resize(img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    return decode_qr(half) == [text]
+
+
 def qr_payload(spec) -> str:
     if "payload_file" in spec:
         text = (REPO / spec["payload_file"]).read_text(encoding="utf-8")
@@ -113,9 +129,15 @@ def qr_model(name: str, spec) -> str:
             f"</size></box></geometry>{material((0.2, 0.2, 0.2))}</visual></link>{stand}</model>")
 
 
+DEFAULT_SIGN = (2, 0.08, 1.8)
+
+
 def world_sdf(layout) -> str:
     name = layout["world_name"]
-    people = "".join(mannequin_model(n, p) for n, p in layout["people"].items())
+    # Passers-by are bystanders, not patients: kept apart from ``people`` (scenario, search, tests).
+    humans = {**layout["people"], **layout.get("passersby", {})}
+    people = "".join(mannequin_model(n, p) for n, p in humans.items())
+    sx, sy, sz = layout.get("sign", DEFAULT_SIGN)
     boards = "".join(qr_model(n, q) for n, q in layout["qr_boards"].items())
     w, h = layout["size"]
     return f"""<?xml version="1.0" ?>
@@ -142,7 +164,7 @@ def world_sdf(layout) -> str:
       <visual name="v"><pose>{w / 2} {h / 2} 0 0 0 0</pose><geometry><plane><normal>0 0 1</normal><size>{w} {h}</size></plane></geometry>{material((0.75, 0.75, 0.72))}</visual>
     </link></model>
     {walls_model(layout)}
-    <model name="hospital_sign"><static>true</static><pose>2 0.08 1.8 0 0 0</pose><link name="link">
+    <model name="hospital_sign"><static>true</static><pose>{sx} {sy} {sz} 0 0 0</pose><link name="link">
       <visual name="visual"><geometry><mesh>
       <uri>model://aws_robomaker_hospital_hospitalsign_01/meshes/aws_robomaker_hospital_hospitalsign_01_visual.dae</uri>
       <scale>0.6 0.6 0.6</scale></mesh></geometry></visual></link></model>
@@ -195,7 +217,7 @@ def write_qr_models(layout, models_dir: Path) -> Dict[str, str]:
     for name, spec in layout["qr_boards"].items():
         text = qr_payload(spec)
         img = encode_qr(text, module_px=12, border_modules=4)
-        if decode_qr(img) != [text]:
+        if not texture_decodes(img, text):
             raise RuntimeError(f"generated QR for {name} does not decode")
         tex = models_dir / name / "materials" / "textures"
         tex.mkdir(parents=True, exist_ok=True)
@@ -216,8 +238,15 @@ def write_qr_models(layout, models_dir: Path) -> Dict[str, str]:
     return payloads
 
 
+def load_layout(path: Path) -> dict:
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+
+
 def main() -> int:
-    layout = yaml.safe_load((PKG / "config" / "hospital_layout.yaml").read_text(encoding="utf-8"))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--layout", default="hospital_layout.yaml", help="file name in hospital_sim/config/")
+    args = parser.parse_args()
+    layout = load_layout(PKG / "config" / args.layout)
     (PKG / "worlds").mkdir(exist_ok=True)
     sdf = PKG / "worlds" / f"{layout['world_name']}.sdf"
     sdf.write_text(world_sdf(layout), encoding="utf-8")

@@ -8,6 +8,9 @@ Select controller:=rpp|dwb|mppi (default rpp). Explicit nav2_params:= takes prec
 
 Select search_strategy:=fixed|coverage_cost (default fixed).
 
+Select the world with layout:=hospital_lobby_layout.yaml (default hospital_layout.yaml,
+a file name in share/hospital_sim/config/). World, map, start pose and mission locations follow it.
+
 Runtime data (DB, reference images) go to ``data_dir`` (default ./data, Git-ignored
 subfolders runtime/ and reference/). Run from the repository root.
 """
@@ -24,11 +27,13 @@ from launch_ros.actions import Node
 def generate_launch_description():
     sim = get_package_share_directory("hospital_sim")
     bringup = get_package_share_directory("hospital_bringup")
-    layout = os.path.join(sim, "config", "hospital_layout.yaml")
+    layout_name = LaunchConfiguration("layout")
+    layout = PathJoinSubstitution([sim, "config", layout_name])
     data_dir = LaunchConfiguration("data_dir")
     sim_time = {"use_sim_time": True}
 
     return LaunchDescription([
+        DeclareLaunchArgument("layout", default_value="hospital_layout.yaml"),
         DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),
@@ -38,12 +43,14 @@ def generate_launch_description():
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
 
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(sim, "launch", "hospital.launch.py")),
-                                 launch_arguments={"headless": LaunchConfiguration("headless")}.items()),
+                                 launch_arguments={"headless": LaunchConfiguration("headless"),
+                                                   "layout": layout_name}.items()),
         # Give Gazebo time to start and the robot to spawn before localisation starts.
         TimerAction(period=8.0, actions=[
             IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "nav2.launch.py")),
                                      launch_arguments={"controller": LaunchConfiguration("controller"),
-                                                       "params": LaunchConfiguration("nav2_params")}.items()),
+                                                       "params": LaunchConfiguration("nav2_params"),
+                                                       "layout": layout_name}.items()),
         ]),
 
         Node(package="delivery_mission", executable="qr_scanner_node", name="qr_scanner", output="screen",

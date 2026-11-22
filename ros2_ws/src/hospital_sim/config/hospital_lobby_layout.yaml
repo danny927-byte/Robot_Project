@@ -1,0 +1,92 @@
+# Metres/radians. Lobby-type hospital (docs/superpowers/specs/2026-11-22-hospital-lobby-world-design.md).
+# Lobby at the bottom, a 5 m wide corridor up the middle, waiting room beside the lobby,
+# pharmacy at the far end. Other rooms are walled off and unused.
+# To keep earlier measurements comparable, two areas are shifted copies of hospital_layout.yaml:
+#   reception (home, prescription QR, patient_a) by (+0.5, +1.5)
+#   waiting room (chairs, patients, observation points) by (0, +2)
+world_name: hospital_lobby
+size: [18.0, 22.0]
+wall_thickness: 0.1
+wall_height: 2.2
+map_resolution: 0.05
+walls:
+- [0.0, 6.0, 6.5, 6.0]      # lobby | waiting room
+- [11.5, 6.0, 18.0, 6.0]    # lobby | unused east block
+- [6.5, 6.0, 6.5, 8.5]      # corridor west wall, waiting-room door y 8.5-10
+- [6.5, 10.0, 6.5, 18.0]
+- [11.5, 6.0, 11.5, 18.0]   # corridor east wall
+- [0.0, 12.0, 6.5, 12.0]    # waiting room | unused west block
+- [0.0, 18.0, 8.25, 18.0]   # pharmacy door x 8.25-9.75
+- [9.75, 18.0, 18.0, 18.0]
+furniture:
+  pharmacy_counter: [7.8, 19.9, 10.2, 21.5, 0.93]
+  reception_desk: [4.6, 2.0, 6.2, 4.4, 0.93]
+  waiting_chair_0: [1.19, 11.27, 1.81, 11.9, 0.83]
+  waiting_chair_1: [3.19, 11.27, 3.81, 11.9, 0.83]
+  waiting_chair_2: [5.19, 11.27, 5.81, 11.9, 0.83]
+people:
+  patient_a:
+    pose: [4.0, 3.2, 3.1416]
+    upper: [0.1, 0.65, 0.15]
+    lower: [0.1, 0.65, 0.15]
+    seat: [5.5, 11.0, -1.5708]
+    asset: patient_green
+  patient_b:
+    pose: [1.5, 11.0, -1.5708]
+    upper: [0.85, 0.1, 0.1]
+    lower: [0.85, 0.1, 0.1]
+    asset: patient_red
+  patient_c:
+    pose: [3.5, 11.0, -1.5708]
+    upper: [0.9, 0.8, 0.1]
+    lower: [0.9, 0.8, 0.1]
+    asset: patient_yellow
+# Standing bystanders in the corridor. Not patients: no seat, never a delivery target.
+passersby:
+  passerby_1:
+    pose: [8.0, 13.0, 1.5708]
+    asset: passerby_gray
+  passerby_2:
+    pose: [10.0, 16.0, -1.5708]
+    asset: passerby_navy
+qr_boards:
+  qr_prescription:
+    pose: [2.5, 2.6, 1.0, 3.1416]
+    size: 0.45
+    payload_file: data/examples/prescription.json
+  qr_bag:
+    pose: [9.0, 19.88, 0.85, -1.5708]
+    size: 0.35
+    payload: {kind: bag, package_id: MOCK-PK-001, prescription_id: MOCK-RX-001, simulation_only: true}
+sign: [9.0, 0.08, 1.8]
+locations:
+  home: [1.0, 3.0, 0.0]
+  pharmacy: [9.0, 19.0, 1.5708]
+  waiting_room: [7.5, 9.25, 3.1416]
+  obs_1: [2.5, 8.0, 1.5708]
+  obs_2: [4.5, 8.0, 1.5708]
+  obs_3: [3.5, 7.8, 1.5708]
+robot_spawn: [1.0, 3.0, 0.0]
+public_furniture:
+  pharmacy_counter:
+    uri: model://aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_visual.dae
+    mesh_pose: [9.0, 19.92, 0.01, 0, 0, 0]
+    scale: [0.3, 0.3, 0.3]
+  reception_desk:
+    # Same mesh as the counter, turned so its front faces -x (the robot at home).
+    # Mesh alignment after the turn is unverified in Gazebo; the collision box above is authoritative.
+    uri: model://aws_robomaker_hospital_nursesstation_01/meshes/aws_robomaker_hospital_nursesstation_01_visual.dae
+    mesh_pose: [4.62, 3.2, 0.01, 0, 0, -1.5708]
+    scale: [0.3, 0.3, 0.3]
+  waiting_chair_0:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [1.5, 11.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]
+  waiting_chair_1:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [3.5, 11.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]
+  waiting_chair_2:
+    uri: model://Chair/meshes/Chair.obj
+    mesh_pose: [5.5, 11.58, 0, 0, 0, 1.5708]
+    scale: [0.00817, 0.00817, 0.00817]

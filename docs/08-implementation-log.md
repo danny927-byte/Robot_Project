@@ -668,3 +668,23 @@ PY
 - fixed 1회는 2.5 m 재확인에서 MATCH였지만 위치(깊이)가 없어 관찰 지점으로 돌아갔다(설계대로), 다시 접근해 인계.
 - coverage_cost 1회는 `failed: nav_failed:pharmacy:nav2_not_ready:no_action_server`. `controller_server` change_state 응답 유실로 주행 관리자가 멈춘 경우로, 이 실행은 `main` 병합 전이라 이전(RESET/STARTUP) 감시 노드였다. PR #28 수정이 다루는 경우와 같다. `main`을 병합한 빌드로 1회 더 돌려 done.
 - 한계: 회당 3회로 적다. 대상 좌석은 시나리오상 한 곳(waiting_chair_2)뿐이라 좌석을 바꾼 비교는 오프라인 계산만 있다. 가구·사람에 의한 가림은 이 배치에서 문제되지 않았다.
+
+## 로비형 병원 월드 추가 — 2026-11-22
+
+브랜치 `feat/hospital-lobby-world`. 설계 `docs/superpowers/specs/2026-11-22-hospital-lobby-world-design.md`, 계획 `docs/superpowers/plans/2026-11-22-hospital-lobby-world.md`.
+
+- 추가: `hospital_lobby`(18 × 22 m, 로비·폭 5 m 복도·대기실·약국, 정지 행인 2명). `hospital_small`은 그대로 두고 launch 인자 `layout:=hospital_lobby_layout.yaml`로 고른다(`hospital.launch.py`, `nav2.launch.py`, `delivery_demo.launch.py`). Nav2 지도는 레이아웃의 `world_name`, AMCL 초기 위치는 `robot_spawn`을 따른다.
+- 생성기: `--layout`, 선택 키 `sign`·`passersby`. `hospital_small` 생성물은 다시 만들어도 바이트 단위로 같다(`git status` 변화 없음).
+- 자산: 행인 옷 색 변형 `passerby_gray`(0.5/0.5/0.5), `passerby_navy`(0.10/0.15/0.45). 환자 색과 채널 최대 차이 0.3 초과를 테스트로 고정.
+- 기존 실패 수정: `main`에서 `test_qr_textures_decode`가 실패하고 있었다. 이 서버의 OpenCV 4.6이 원본 크기 처방 QR 텍스처(636 px, 12 px/모듈)를 읽지 못하고 0.25–0.75배로 줄이면 읽는다. 텍스처 검사(`generate_world.texture_decodes`)만 절반 크기 재시도를 허용했다. 카메라 프레임 디코더(`delivery_mission.core.qr`)는 바꾸지 않았다.
+
+**확인 (서버, ROS·Gazebo 없이)**
+
+- `python3 -m pytest ros2_ws/src/hospital_sim/test -q`: 27 passed(두 레이아웃의 도달성, 처방 QR·환자 A 시야, 좌석 시야, QR 텍스처, 행인 옆 복도 여유 ≥ 0.6 m, 자산 경로).
+- 탐색 기하(`layout_geometry` + `visible_seats`): 두 레이아웃에서 obs_1 = chair 0·1, obs_2 = chair 1·2, obs_3 = chair 0·1·2로 같다.
+- `colcon build --packages-select hospital_sim hospital_bringup` 성공. `layout:=nope.yaml`은 설치 경로를 담은 `layout not found` 오류로 끝난다.
+
+**미확인**
+
+- Gazebo에서 `hospital_lobby` 실행(같은 서버에서 다른 Nav2 실험이 돌고 있어 띄우지 않았다): RTF, `/camera/image`·`/scan` Hz, 회전한 접수대 메시 방향, 행인 모델 표시.
+- Nav2 주행: 넓은 복도에서 AMCL 위치 추정, 지도에 없는 행인 회피, 전체 배송 데모.
