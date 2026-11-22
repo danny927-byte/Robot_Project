@@ -5,6 +5,9 @@
 
 Select controller:=rpp|dwb|mppi (default rpp). Explicit params:= takes precedence.
 
+A watchdog (scripts/nav2_bringup_watchdog.py) restarts a lifecycle group whose bringup
+was aborted (watchdog:=false to disable).
+
 Only the nodes needed for NavigateToPose are started (no docking/collision
 monitor/velocity smoother), so the controller publishes /cmd_vel directly.
 """
@@ -13,6 +16,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -30,6 +34,7 @@ def generate_launch_description():
         DeclareLaunchArgument("params", default_value=[
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
         DeclareLaunchArgument("map", default_value=os.path.join(sim, "maps", "hospital_small.yaml")),
+        DeclareLaunchArgument("watchdog", default_value="true"),
 
         Node(package="nav2_map_server", executable="map_server", name="map_server", output="screen",
              parameters=common + [{"yaml_filename": map_yaml}]),
@@ -47,4 +52,6 @@ def generate_launch_description():
              parameters=common),
         Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_navigation",
              output="screen", parameters=[{"use_sim_time": True, "autostart": True, "node_names": nav_nodes}]),
+        Node(package="hospital_bringup", executable="nav2_bringup_watchdog.py", name="nav2_bringup_watchdog",
+             output="screen", condition=IfCondition(LaunchConfiguration("watchdog"))),
     ])

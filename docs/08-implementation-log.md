@@ -607,3 +607,14 @@ PY
   - 카메라 없이 시작: `qr_scanner_node`와 `mission_node`만 띄워 `/delivery/start`를 호출하고 15 s 뒤 같은 미션 노드를 둔 채 시뮬레이션·Nav2·인식·약국·접근 노드를 켰다. 미션은 `scan_prescription`에서 약 19 s(시작 2.6 s → 21.7 s) 실패 없이 기다렸고, 영상이 오자 처방 QR을 읽은 뒤 외형 등록(인식 노드 준비까지 대기, 21.7 → 30.0 s)을 거쳐 `done`까지 갔다(실제 163 s).
   - `delivery_demo.launch.py` 직후 시작 1회(launch 4.6 s 뒤): `done`. 이 회차는 시작 시점에 카메라가 이미 준비되어 대기 경로는 쓰이지 않았다.
 - 미확인: 대기 한도(60 s) 초과 실패를 Gazebo에서 재현하지 않았다. `FindTarget`의 `no_image`는 기존처럼 HOLD로 처리된다.
+
+## Nav2 시작 포기 복구(감시 노드) — 2026-11-22
+
+- 문제: 전체 데모 launch 8회 중 1회, `map_server`가 상태 전환 응답을 보내지 못해(rmw "failed to send response to /map_server/change_state (timeout)") `lifecycle_manager_localization`이 시작을 포기했다. Nav2 수명주기 관리자는 한 번 실패하면 다시 시도하지 않으므로 AMCL이 active가 되지 않았고, `map` 좌표계가 없어 `global_costmap` 활성화도 실패해 Nav2가 계속 준비되지 않았다.
+- 재현 시도: 시뮬레이션 + `nav2.launch.py`만 10회 띄웠을 때는 모두 7~10 s 안에 `amcl`·`bt_navigator`가 active가 되어 재현하지 못했다. 실패는 사람 검출까지 도는 전체 데모(CPU 부하가 큼)에서 나왔다.
+- 수정: `hospital_bringup/scripts/nav2_bringup_watchdog.py`를 추가하고 `nav2.launch.py`에서 띄운다(`watchdog:=false`로 끔, `delivery_demo.launch.py`에도 적용). 5 s마다 관리 대상 노드의 수명주기 상태를 묻고, 한 그룹(위치 추정 `map_server`·`amcl`, 주행 `controller_server`·`planner_server`·`behavior_server`·`bt_navigator`)에 `stuck_after_s`(45 s) 넘게 active가 아닌 노드가 있으면 그 그룹의 관리자에 `manage_nodes` RESET 뒤 STARTUP을 요청한다. 그룹당 최대 3회, 위치 추정 그룹을 먼저 처리한다. 타이머는 steady clock이다.
+- 확인(서버 Gazebo):
+  - 복구: 정상 시작 뒤 위치 추정 그룹을 RESET(시작을 포기한 상태처럼 unconfigured)하자 감시 노드가 45 s 뒤 재시작해 67 s 만에 `amcl`·`map_server`가 active로 돌아왔다. 주행 그룹을 RESET했을 때도 57 s 만에 `bt_navigator`까지 돌아왔다(RESET 응답은 이미 unconfigured라 `failed`, STARTUP은 `ok`).
+  - 정상 시작 5회: 모두 8~10 s 안에 active, 감시 노드 재시작 0회.
+  - 감시 노드를 켠 전체 데모 1회: `done`, 재시작 0회.
+- 한계: 실제 rmw 응답 시간 초과로 시작을 포기한 상황을 재현해 시험하지는 못했다(RESET으로 같은 unconfigured 상태를 만들어 시험). 복구에는 감시 시간 45 s + 재시작 약 10 s가 걸린다. 미션 노드는 목표마다 Nav2를 최대 120 s 기다리므로 그 안에 들어온다. AMCL을 재시작하면 초기 위치가 설정 파일 값(출발점)으로 다시 잡히므로, 배송 도중 위치 추정 그룹이 재시작되면 위치가 틀어질 수 있다(시작 직후 실패에는 로봇이 출발점에 있어 문제없음).
