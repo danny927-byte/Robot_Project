@@ -597,3 +597,13 @@ PY
 - 카메라 영상이 없을 때 시작하면 처방 QR 스캔 3회가 대기 없이 즉시 소진되어 `prescription_unreadable:no_image`로 실패한다(재시도 지연 없음). 미수정.
 - 같은 서버에서 시뮬레이션을 동시에 돌릴 때의 격리(`ROS_DOMAIN_ID`·`GZ_PARTITION`)가 끝까지 유지되는지
 
+
+## 카메라 준비 전 시작 대기 — 2026-11-22
+
+- 문제: launch 1.6 s 뒤 `/delivery/start`를 부르자 카메라 영상이 오기 전이라 `qr_scanner`가 `no_image`를 답했고, 미션이 지연 없이 3회 재시도해 `prescription_unreadable:no_image`로 바로 실패했다(앞 절 2회차).
+- 수정(`delivery_mission/core/mission.py`, `mission_node.py`): 처방 QR·외형 등록·봉투 QR 단계에서 이유에 `no_image`, `stale_image`, `service_unavailable`이 들어 있으면 읽기 시도 횟수를 쓰지 않고 `sensor_retry_s`(1 s) 뒤 다시 요청한다. 한 단계에서 최대 `sensor_wait_s`(60 s)까지 기다리고, 넘으면 원래처럼 시도 횟수로 센다. 단계가 넘어가면 대기 예산을 다시 채운다. 지연은 steady clock 타이머로 걸어 `/clock` 전에도 동작한다. `ScanPrescription`·`RegisterAppearance`·`ScanBag` 명령에 `delay_s`를 추가했다.
+- 단위 테스트 3개 추가(대기 후 진행, 대기 한도 뒤 실패, 봉투 단계 대기). `delivery_mission` 26개 통과.
+- Gazebo:
+  - 카메라 없이 시작: `qr_scanner_node`와 `mission_node`만 띄워 `/delivery/start`를 호출하고 15 s 뒤 같은 미션 노드를 둔 채 시뮬레이션·Nav2·인식·약국·접근 노드를 켰다. 미션은 `scan_prescription`에서 약 19 s(시작 2.6 s → 21.7 s) 실패 없이 기다렸고, 영상이 오자 처방 QR을 읽은 뒤 외형 등록(인식 노드 준비까지 대기, 21.7 → 30.0 s)을 거쳐 `done`까지 갔다(실제 163 s).
+  - `delivery_demo.launch.py` 직후 시작 1회(launch 4.6 s 뒤): `done`. 이 회차는 시작 시점에 카메라가 이미 준비되어 대기 경로는 쓰이지 않았다.
+- 미확인: 대기 한도(60 s) 초과 실패를 Gazebo에서 재현하지 않았다. `FindTarget`의 `no_image`는 기존처럼 HOLD로 처리된다.
