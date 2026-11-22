@@ -83,7 +83,7 @@ controller_server:
       plugin: "nav2_controller::SimpleGoalChecker"
       stateful: true
       xy_goal_tolerance: 0.15
-      yaw_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.1     # 0.25 left the bag QR half out of view at the pharmacy (2026-11-23)
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
       # Same limits as the DWB block: vx 0..0.26 m/s, wz <= 1.0 rad/s, ax 2.5, az 3.2.

@@ -19,7 +19,7 @@
 
 - 재탐색에는 저장된 외형 특징만 쓴다. 단기 추적 ID나 시뮬레이터 정답 ID·위치는 쓰지 않는다.
 - 후보가 불명확하거나(HOLD) 깊이가 유효하지 않으면 다시 관찰한다.
-- 실패 경로: 봉투 불일치, 대상 미발견, 취소(진행 중 목표 취소 후 복귀)를 서버에서 시연. 조제 시간 초과·약국 거절은 단위 테스트만 있다.
+- 실패 경로: 봉투 불일치, 대상 미발견, 취소(진행 중 목표 취소 후 복귀), 조제 시간 초과(약국에서 30 s 대기 뒤 `failed preparation_timeout`, 출발점 복귀, 2026-11-23)를 서버에서 시연. 약국 거절은 단위 테스트만 있다.
 - 시작 안정화: Nav2·카메라 준비 전 시작 시 대기, Nav2 수명주기 관리자가 시작을 포기하거나 멈췄을 때 감시 노드가 노드를 직접 활성화.
 
 ## 2. 측정 결과
@@ -36,22 +36,33 @@
 
 ### 2.2 주행 제어기: RPP vs MPPI
 
-같은 지도·목표·초기 상태에서 출발점 → 대기실 → 약국 → 출발점을 5바퀴(목표 15개) 반복. 시간은 시뮬레이션 시간, real-time factor 0.98. MPPI는 목표 앞 정지를 고친 설정(2026-11-23)의 결과다.
+같은 지도·목표·초기 상태에서 출발점 → 대기실 → 약국 → 출발점을 5바퀴(목표 15개) 반복. 시간은 시뮬레이션 시간, real-time factor 0.98. 약국 목표를 QR 판에서 0.2 m 물린 위치(아래 2.4)와 MPPI 목표 앞 정지 수정·yaw 허용치 0.1을 반영해 2026-11-23에 두 제어기를 다시 쟀다.
 
-| 구간 (거리) | RPP 시간 평균 (최대) | MPPI 시간 평균 (최대) | 위치 오차 RPP / MPPI |
+| 구간 | RPP 시간 평균 (최대) | MPPI 시간 평균 (최대) | 위치 오차 RPP / MPPI |
 |---|---|---|---|
-| 출발점 → 대기실 (3.6 m) | 16.6 s (16.8) | 16.6 s (17.1) | 0.14 / 0.05 m |
-| 대기실 → 약국 (9.2 m) | 38.3 s (38.4) | 38.0 s (38.7) | 0.13 / 0.07 m |
-| 약국 → 출발점 (12.4 m) | 54.6 s (55.0) | 55.4 s (56.3) | 0.11 / 0.05 m |
-| 한 바퀴 합계 | 109.4 s | 109.9 s | |
+| 출발점 → 대기실 | 16.7 s (17.1) | 17.0 s (17.2) | 0.14 / 0.04 m |
+| 대기실 → 약국 | 37.6 s (38.0) | 38.2 s (38.5) | 0.14 / 0.05 m |
+| 약국 → 출발점 | 53.9 s (54.0) | 54.5 s (54.9) | 0.10 / 0.05 m |
+| 한 바퀴 합계 | 108.2 s (24.8 m) | 109.7 s (25.6 m) | |
 | 성공 / 진행 실패 | 15/15 / 0회 | 15/15 / 0회 | |
 
 ![RPP vs MPPI](figures/nav_rpp_mppi.png)
 
-- 수정 후 두 제어기의 이동 시간은 같고, MPPI가 목표에 더 정확히 멈춘다(위치 오차 약 절반). MPPI가 실제 경로를 조금 더 길게 간다(바퀴당 25.9 m vs 25.2 m).
+- 두 제어기의 이동 시간은 거의 같고(바퀴당 1.5 s 차이), MPPI가 목표에 더 정확히 멈춘다(위치 오차 1/3 수준). MPPI가 실제 경로를 조금 더 길게 간다(바퀴당 25.6 m vs 24.8 m).
 - 수정 전 MPPI는 목표 15개 중 7개에서 목표 0.18–0.21 m 옆에 서서 "Failed to make progress"를 냈고 회복 동작(회전·대기·후진) 뒤 도착해 바퀴당 282.4 s였다. 목표 0.5 m 안에서 방향 맞추기 비용(GoalAngleCritic)이 켜져, 목표가 옆에 있는 차동 구동 로봇이 움직이지 않는 쪽을 골랐다. 켜지는 거리를 도착 허용 거리(0.15 m)로 줄여 해결했다([구현 기록](08-implementation-log.md), 그림 `figures/mppi_stuck_before.png`).
 - MPPI의 장점(동적 장애물 회피)은 정지 장애물만 있는 현재 장면에서는 드러나지 않는다. 제어 연산 시간은 아직 측정하지 않았다.
 - DWB는 비교에서 제외하기로 했다(아래 3절).
+
+### 2.4 MPPI 전체 배송 데모와 약국 정지 위치 (2026-11-23)
+
+| 제어기 | 결과 | 처방 QR → 인계 | 2.5 m 재확인 접근 | 1.0 m 인계 접근 | 인계 → 출발점 |
+|---|---|---|---|---|---|
+| RPP | `done` | 134.2 s | 7.2 s | 7.3 s | 36.3 s (0.11 m) |
+| MPPI | `done` | 134.0 s | 4.6 s | 7.2 s | 37.4 s (0.05 m) |
+
+- 두 제어기 모두 사람 접근 단계(2.5 m 재확인 → 1.0 m 인계)에서 진행 실패·회복 동작 없이 인계했다. 외형 점수 HOLD 0.19 안팎 → MATCH 0.89 안팎. 제어기당 1회다.
+- 처음 MPPI 배송은 3회 모두 약국 봉투 QR을 읽지 못해 실패했다(`bag_unreadable:no_qr`). 카메라 프레임에서 QR이 잘렸다: yaw 허용치 0.25에서는 방향 오차로 옆이, 0.1로 줄인 뒤에는 MPPI가 목표에 정확히 서서 QR 판까지 0.85 m라 아래가 화면 밖으로 나갔다. RPP는 목표 0.1 m 앞에 멈춰 이 문제가 가려져 있었다. 약국 목표를 0.2 m 물리고(QR까지 약 1.1 m) MPPI yaw 허용치를 0.1로 둬 해결했다(그림 `figures/mppi_pharmacy_qr.png`).
+- 제어기가 더 정확해지면 오히려 인식이 실패할 수 있다는 사례로, 정지 위치는 센서 시야 기준으로 정해야 한다.
 
 ### 2.3 대기실 탐색 전략: 고정 순서 vs 관찰 범위/이동 비용 (PR #27)
 
@@ -80,7 +91,8 @@
 ## 4. 한계와 미확인
 
 - 실험 반복 수가 작다(탐색 3회씩, 제어기 5바퀴). 의복 특징 "상의만 vs 상의+하의" 비교는 합성 데이터에서만 했다.
-- MPPI는 목표 앞 정지만 고쳤고 그 밖의 튜닝은 하지 않았다. 제어 연산 시간·최소 이격 거리 미측정, 배송 데모(사람 접근)에서 MPPI 미사용.
+- MPPI는 목표 앞 정지·yaw 허용치만 고쳤고 그 밖의 튜닝은 하지 않았다. 제어 연산 시간·최소 이격 거리 미측정. MPPI 배송 데모는 1회 성공뿐이고, 약국 목표 변경 뒤 RPP 성공률(10회)은 다시 재지 않았다.
+- 봉투 QR 판독 재시도는 같은 자세에서 지연 없이 3회 시도한다(자세 보정 없음).
 - Nav2 관리자 멈춤 복구는 프로세스를 강제로 멈춰 시험했다(실제 응답 유실 상황은 약 1/10 빈도라 감시 노드 개입이 있는 전체 데모는 아직 없음).
 - 서버 GPU 가속 없음: 카메라·검출이 CPU에 묶여 real-time factor 0.98 수준이다.
 
@@ -89,10 +101,12 @@
 ```bash
 source /opt/ros/jazzy/setup.bash && source ros2_ws/install/setup.bash
 bash scripts/sim/run_delivery_demo.sh                       # 전체 배송 1회
+ros2 launch hospital_bringup delivery_demo.launch.py controller:=mppi                 # MPPI 배송
+ros2 launch hospital_bringup delivery_demo.launch.py prep_time_s:=600.0 prep_timeout_s:=30.0   # 조제 시간 초과
 ros2 launch hospital_bringup delivery_demo.launch.py search_strategy:=coverage_cost   # PR #27
 # 제어기 비교: scripts/sim/README.md (hospital.launch.py + nav2.launch.py controller:=rpp|mppi
 #   → experiment_runner.py --controller <이름> → plot_experiment.py)
 python3 scripts/sim/search_offline_eval.py                  # 탐색 오프라인 비교 (PR #27)
 ```
 
-원시 CSV는 Git 제외 경로 `results/nav/`, `results/search/`에 저장된다(RPP: `results/nav/ctrl_20261122-215051/`, 수정 후 MPPI: `results/nav/ctrl_20261123-mppi_goalangle/`).
+원시 CSV는 Git 제외 경로 `results/nav/`, `results/search/`에 저장된다(현재 표: `results/nav/ctrl_20261123-pharmacy69/`, 약국 목표 변경 전: RPP `results/nav/ctrl_20261122-215051/`, MPPI `results/nav/ctrl_20261123-mppi_goalangle/`).
