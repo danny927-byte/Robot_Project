@@ -10,10 +10,10 @@
 | --- | --- |
 | 의복 특징 비교 | 합성 데이터에서 상의 단독과 상·하의를 비교했고, Gazebo에서 외형 등록과 대기실 재매칭을 확인했습니다. |
 | 카메라 시험 | Linux 서버에서 RGB-D 렌더링과 토픽 주기를 측정했고, Gazebo 영상에서 CPU 사람 검출을 확인했습니다. |
-| 전체 배송 | RPP로 처방 QR → 가상 약국 → 봉투 대조 → 대기실 재매칭 → 접근 → 가상 인계를 서버에서 두 차례 완료했습니다. 반복 성공률과 실패 경로 시연은 남아 있습니다. |
-| Nav2 제어기 비교 | RPP·DWB·MPPI 선택, 반복 주행 CSV와 그래프 도구를 준비했습니다. MPPI 활성화, 10 Hz 유지, 반복 주행은 서버 미검증입니다. [실험 실행 순서](scripts/sim/README.md) |
+| 전체 배송 | RPP로 처방 QR → 가상 약국 → 봉투 대조 → 대기실 재매칭 → 접근 → 가상 인계 → 복귀를 서버에서 반복했습니다. 10회 중 9회 성공했고, 실패 원인(Nav2 관리자 멈춤)은 감시 노드로 고쳤습니다. 봉투 불일치·대상 미발견·취소 실패 경로도 시연했습니다. |
+| Nav2 제어기 비교 | RPP와 MPPI를 5바퀴씩 측정했습니다. 둘 다 15/15 도착했고, MPPI는 진행 정체·회복 동작 때문에 한 바퀴가 282 s(RPP 109 s)였습니다. [실험 실행 순서](scripts/sim/README.md) |
 
-서버 측정값과 미확인 항목은 [구현 기록](docs/08-implementation-log.md)에 있습니다. 기록상 시험 서버는 Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic이며, 카메라 렌더링에는 `LIBGL_ALWAYS_SOFTWARE=1`과 로그인된 서버 화면(`DISPLAY=:0`)을 사용했습니다.
+피드백용 요약은 [진행 요약](docs/09-feedback-summary.md), 서버 측정값과 미확인 항목은 [구현 기록](docs/08-implementation-log.md)에 있습니다. 기록상 시험 서버는 Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic이며, 카메라 렌더링에는 `LIBGL_ALWAYS_SOFTWARE=1`과 로그인된 서버 화면(`DISPLAY=:0`)을 사용했습니다.
 
 ## 지금 서버에서 해볼 수 있는 것
 
