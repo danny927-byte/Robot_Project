@@ -12,8 +12,8 @@ Failure-path demo: prep_time_s:= (virtual pharmacy, default 20) and prep_timeout
 (mission wait at the counter, default 120). E.g. prep_time_s:=600 prep_timeout_s:=30
 ends the mission as failed (preparation_timeout) and returns home.
 
-Select the world with layout:=hospital_lobby_layout.yaml (default hospital_layout.yaml,
-a file name in share/hospital_sim/config/). World, map, start pose and mission locations follow it.
+Select the world with layout:=<file in share/hospital_sim/config/> (default hospital_layout.yaml).
+World, map, start pose and mission locations follow it.
 
 Runtime data (DB, reference images) go to ``data_dir`` (default ./data, Git-ignored
 subfolders runtime/ and reference/). Run from the repository root.
