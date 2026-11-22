@@ -5,6 +5,10 @@
 
 Select controller:=rpp|dwb|mppi (default rpp). Explicit params:= takes precedence.
 
+layout:=<file in share/hospital_sim/config/> (default hospital_layout.yaml) picks the map
+(maps/<world_name>.yaml) and overrides the AMCL initial pose with its robot_spawn.
+An explicit map:= takes precedence over the layout's map.
+
 A watchdog (scripts/nav2_bringup_watchdog.py) finishes a lifecycle bringup that got stuck
 (aborted or hung manager) by driving the nodes directly (watchdog:=false to disable).
 
@@ -13,9 +17,10 @@ monitor/velocity smoother), so the controller publishes /cmd_vel directly.
 """
 import os
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -23,22 +28,39 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     bringup = get_package_share_directory("hospital_bringup")
-    sim = get_package_share_directory("hospital_sim")
-    params = LaunchConfiguration("params")
-    map_yaml = LaunchConfiguration("map")
-    common = [params, {"use_sim_time": True}]
-
-    nav_nodes = ["controller_server", "planner_server", "behavior_server", "bt_navigator"]
     return LaunchDescription([
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
         DeclareLaunchArgument("params", default_value=[
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
-        DeclareLaunchArgument("map", default_value=os.path.join(sim, "maps", "hospital_small.yaml")),
+        DeclareLaunchArgument("layout", default_value="hospital_layout.yaml",
+                              description="layout file in share/hospital_sim/config/"),
+        DeclareLaunchArgument("map", default_value="", description="map yaml; empty = the layout's map"),
         DeclareLaunchArgument("watchdog", default_value="true"),
+        OpaqueFunction(function=_launch_setup),
+    ])
 
+
+def _launch_setup(context):
+    sim = get_package_share_directory("hospital_sim")
+    layout_file = os.path.join(sim, "config", LaunchConfiguration("layout").perform(context))
+    if not os.path.isfile(layout_file):
+        raise RuntimeError(f"layout not found: {layout_file}")
+    with open(layout_file, encoding="utf-8") as f:
+        layout = yaml.safe_load(f)
+    map_yaml = LaunchConfiguration("map").perform(context) or os.path.join(
+        sim, "maps", f"{layout['world_name']}.yaml")
+    sx, sy, syaw = layout["robot_spawn"]
+    params = LaunchConfiguration("params")
+    common = [params, {"use_sim_time": True}]
+    initial_pose = {"initial_pose.x": float(sx), "initial_pose.y": float(sy), "initial_pose.z": 0.0,
+                    "initial_pose.yaw": float(syaw)}
+
+    nav_nodes = ["controller_server", "planner_server", "behavior_server", "bt_navigator"]
+    return [
         Node(package="nav2_map_server", executable="map_server", name="map_server", output="screen",
              parameters=common + [{"yaml_filename": map_yaml}]),
-        Node(package="nav2_amcl", executable="amcl", name="amcl", output="screen", parameters=common),
+        Node(package="nav2_amcl", executable="amcl", name="amcl", output="screen",
+             parameters=common + [initial_pose]),
         Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_localization",
              output="screen", parameters=[{"use_sim_time": True, "autostart": True,
                                            "node_names": ["map_server", "amcl"]}]),
@@ -54,4 +76,4 @@ def generate_launch_description():
              output="screen", parameters=[{"use_sim_time": True, "autostart": True, "node_names": nav_nodes}]),
         Node(package="hospital_bringup", executable="nav2_bringup_watchdog.py", name="nav2_bringup_watchdog",
              output="screen", condition=IfCondition(LaunchConfiguration("watchdog"))),
-    ])
+    ]
