@@ -59,6 +59,7 @@ class MissionNode(Node):
         p("handover_wait_s", 3.0)
         p("service_timeout_s", 10.0)
         p("nav2_ready_timeout_s", 120.0)  # wait this long for bt_navigator to be active per goal
+        p("nav2_settle_s", 3.0)        # after bt_navigator turns active while we wait, before the goal
         p("nav2_state_service", "/bt_navigator/get_state")
         p("cancel_wait_s", 5.0)        # max wait for a cancelled Nav2 goal to end before the next
 
@@ -340,12 +341,19 @@ class MissionNode(Node):
         The action server exists before bt_navigator is activated and rejects goals until then,
         so a /delivery/start right after launch failed at once (nav2_unavailable / rejected,
         docs/08 2026-11-22).
+
+        If bt_navigator was seen inactive and then turns active, wait nav2_settle_s before the
+        goal: a freshly activated bt_navigator has an empty TF buffer and aborted the goal with
+        "Initial robot pose is not available" (docs/08 2026-11-23, late Nav2 after a lost
+        change_state response).
         """
         self._nav2_ready = False
+        saw_inactive = []
         deadline = time.monotonic() + self.get_parameter("nav2_ready_timeout_s").value
         self.get_logger().info(f"nav#{tag} waiting for Nav2 ({self.nav2_state.srv_name} = active)")
 
         def retry(why):
+            saw_inactive.append(why)
             if time.monotonic() >= deadline:
                 self.get_logger().error(f"nav#{tag} Nav2 not ready: {why}")
                 self._run(self.mission.on_nav_result(tag, False, f"nav2_not_ready:{why}"))
@@ -359,8 +367,12 @@ class MissionNode(Node):
             label = result.current_state.label if result is not None else "no_response"
             if label == "active" and self.nav.server_is_ready():
                 self._nav2_ready = True
-                self.get_logger().info(f"nav#{tag} Nav2 ready")
-                self._dispatch_goal(tag, pose)
+                settle = self.get_parameter("nav2_settle_s").value if saw_inactive else 0.0
+                self.get_logger().info(f"nav#{tag} Nav2 ready" + (f", settling {settle:.1f} s" if settle > 0 else ""))
+                if settle > 0:
+                    self._wall_later(settle, lambda: self._dispatch_goal(tag, pose))
+                else:
+                    self._dispatch_goal(tag, pose)
             else:
                 retry(f"bt_navigator={label}")
 
