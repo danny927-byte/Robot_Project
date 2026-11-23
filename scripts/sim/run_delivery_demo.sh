@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 전체 배송 데모 1회: delivery_demo.launch.py → /delivery/start → /delivery/status가 done/failed/cancelled가
-# 되거나 TIMEOUT까지 기록하고, 띄운 프로세스 그룹만 정리한다.
+# 되거나 TIMEOUT까지 기록하고, 이어서 출발점 복귀 주행이 끝나거나 RETURN_TIMEOUT(기본 180 s)까지 기다린 뒤
+# 띄운 프로세스 그룹만 정리한다. 복귀 결과와 AMCL 위치(출발점까지 거리)는 summary.txt에 남긴다.
 #
 # 사용 (서버, 저장소 루트에서, colcon build 후):
 #   bash scripts/sim/run_delivery_demo.sh
@@ -17,6 +18,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WARMUP="${WARMUP:-45}"
 TIMEOUT="${TIMEOUT:-900}"
+RETURN_TIMEOUT="${RETURN_TIMEOUT:-180}"
 OUT="$ROOT/data/runtime/demo/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 
@@ -79,10 +81,48 @@ while [ $((SECONDS - START)) -lt "$TIMEOUT" ]; do
   if ! kill -0 "$LP" 2>/dev/null; then echo "launch 종료됨" >&2; break; fi
 done
 
+# 출발점 복귀: 미션은 끝난 뒤의 주행 결과를 로그에 남기지 않으므로, 마지막 return_home 주행 이후
+# bt_navigator의 결과 줄을 기다린다.
+RETURN_RESULT="미측정"
+HOME_LINE=""
+if grep -qE "^state: (done|failed|cancelled)" "$OUT/status.log"; then
+  RSTART=$SECONDS
+  RETURN_RESULT="시간 초과(${RETURN_TIMEOUT} s)"
+  while [ $((SECONDS - RSTART)) -lt "$RETURN_TIMEOUT" ] && kill -0 "$LP" 2>/dev/null; do
+    HOME_LINE="$(grep -nE 'nav#[0-9]+ return_home -> ' "$OUT/launch.log" | tail -1)"
+    if [ -n "$HOME_LINE" ]; then
+      R="$(tail -n +"${HOME_LINE%%:*}" "$OUT/launch.log" \
+        | grep -m1 -oE '\[bt_navigator\]: Goal (succeeded|failed|canceled|was aborted)' | sed 's/.*Goal //')"
+      if [ -n "$R" ]; then RETURN_RESULT="$R"; break; fi
+    fi
+    sleep 2
+  done
+fi
+HOME_POSE=""
+if [ "$RETURN_RESULT" = succeeded ]; then
+  # AMCL은 움직여야 갱신하므로 정지 뒤에는 transient local로 마지막 추정을 받는다.
+  HOME_POSE="$(timeout 10 ros2 topic echo --once --qos-durability transient_local --qos-reliability reliable \
+    /amcl_pose geometry_msgs/msg/PoseWithCovarianceStamped --field pose.pose.position 2>/dev/null \
+    | awk '/^x:/{x=$2} /^y:/{y=$2} END{if (x != "") printf "%.3f %.3f", x, y}')"
+fi
+
 {
   echo "== 상태 전이 (mission_node)"
   grep -E '\[delivery_mission\]: \[' "$OUT/launch.log" | sed -E 's/^.*\[([0-9]+)\.[0-9]+\] \[delivery_mission\]: /\1 /'
   echo "== 외형 비교 (appearance_node)"
   grep -E '\[appearance\]: (registered|find|locate)' "$OUT/launch.log" | sed -E 's/^.*\[([0-9]+)\.[0-9]+\] \[appearance\]: /\1 /' | cut -c1-240
   echo "== 결과: $(grep -E '^state: (done|failed|cancelled)' "$OUT/status.log" | head -1) $(grep -A1 -E '^state: (done|failed|cancelled)' "$OUT/status.log" | grep -m1 reason)"
+  if [ -n "$HOME_LINE" ]; then
+    T0="$(sed -nE "${HOME_LINE%%:*}s/^.*\[([0-9]+\.[0-9]+)\] \[delivery_mission\].*/\1/p" "$OUT/launch.log")"
+    T1="$(tail -n +"${HOME_LINE%%:*}" "$OUT/launch.log" \
+      | grep -m1 -E '\[bt_navigator\]: Goal (succeeded|failed|canceled|was aborted)' \
+      | sed -nE 's/^.*\[([0-9]+\.[0-9]+)\] \[bt_navigator\].*/\1/p')"
+    GOAL="$(echo "$HOME_LINE" | grep -oE '\(-?[0-9.]+, -?[0-9.]+\)' | tr -d '(),')"
+    DUR="$( [ -n "$T0" ] && [ -n "$T1" ] && awk -v a="$T0" -v b="$T1" 'BEGIN{printf "%.1f s", b-a}')"
+    ERR="$( [ -n "$HOME_POSE" ] && [ -n "$GOAL" ] && echo "$HOME_POSE $GOAL" \
+      | awk '{printf "AMCL (%.2f, %.2f), 목표까지 %.3f m", $1, $2, sqrt(($1-$3)^2+($2-$4)^2)}')"
+    echo "== 복귀: $RETURN_RESULT ${DUR:-} ${ERR:-}"
+  else
+    echo "== 복귀: $RETURN_RESULT (return_home 주행 없음)"
+  fi
 } | tee "$OUT/summary.txt"
