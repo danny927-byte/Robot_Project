@@ -5,6 +5,7 @@
 # 사용 (서버, 저장소 루트에서, colcon build 후):
 #   bash scripts/sim/run_delivery_demo.sh
 #   TIMEOUT=900 WARMUP=45 bash scripts/sim/run_delivery_demo.sh
+#   bash scripts/sim/run_delivery_demo.sh layout:=hospital_lobby_layout.yaml controller:=rpp   # 나머지 인자는 launch로
 #
 # - 실행마다 data/runtime/demo/<타임스탬프>/ 에 launch.log, status.log, data/(배송 DB·참조 외형)를 남긴다.
 #   data_dir을 실행마다 새로 쓰므로 이전 실행의 처방이 duplicate로 거부되지 않는다.
@@ -36,12 +37,12 @@ if [ "${ISOLATE:-1}" = 1 ]; then
   export ROS_DOMAIN_ID="${ROS_DOMAIN_ID_DEMO:-$(( $$ % 100 + 101 ))}"   # 101-200
   export GZ_PARTITION="delivery_demo_$$"
 fi
-echo "out=$OUT ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} GZ_PARTITION=${GZ_PARTITION:-}" | tee "$OUT/env.txt"
+echo "out=$OUT args=$* ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} GZ_PARTITION=${GZ_PARTITION:-}" | tee "$OUT/env.txt"
 
 cd "$ROOT"
 # setsid가 fork할 수 있어 $!는 그룹 id가 아닐 수 있다: 새 셸이 자기 pid(= 새 그룹 id)를 기록한다.
-setsid bash -c 'echo $$ > "$1/pgid"; exec ros2 launch hospital_bringup delivery_demo.launch.py data_dir:="$1/data"' \
-  _ "$OUT" > "$OUT/launch.log" 2>&1 &
+setsid bash -c 'out="$1"; shift; echo $$ > "$out/pgid"; exec ros2 launch hospital_bringup delivery_demo.launch.py data_dir:="$out/data" "$@"' \
+  _ "$OUT" "$@" > "$OUT/launch.log" 2>&1 &
 for _ in $(seq 1 20); do [ -s "$OUT/pgid" ] && break; sleep 0.5; done
 LP="$(cat "$OUT/pgid")"
 EP=""
