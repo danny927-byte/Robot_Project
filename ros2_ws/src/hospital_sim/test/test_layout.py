@@ -174,6 +174,66 @@ class LayoutChecks:
                 self.assertGreaterEqual(gap, PASSING_GAP, f"{name} blocks the corridor")
 
 
+# Measured on MaleVisitorStatic (docs/superpowers/specs/2026-11-24-reobserve-scene-check-design.md).
+TROUSERS_Z = (0.36, 0.92)
+PERSON_HALF_WIDTH = 0.21
+
+
+class ReobserveLayoutTests(LayoutChecks, unittest.TestCase):
+    LAYOUT_FILE = "hospital_reobserve_layout.yaml"
+
+    def test_public_models_replace_primitive_people_and_furniture(self):
+        world = gw.world_sdf(self.layout)
+        self.assertIn("model://patient_blue_black", world)
+        self.assertIn("model://patient_blue_beige", world)
+        self.assertIn("nursesstation", world)
+        self.assertIn("<model name='partitions'>", world)
+
+    def _camera(self, name):
+        x, y, yaw = self.layout["locations"][name]
+        return x + 0.10 * math.cos(yaw), y + 0.10 * math.sin(yaw), yaw
+
+    def _people(self):
+        people = self.layout["people"]
+        return {"target": people["patient_a"]["seat"][:2], "lookalike": people["patient_b"]["pose"][:2]}
+
+    def _screen_crossing(self, cam, person):
+        """(t, x) where the floor-plan sight line camera->person crosses the screen's front face."""
+        x1, y1, x2, y2, _ = self.layout["partitions"]["reobserve_screen"]
+        cx, cy, _ = cam
+        t = (y1 - cy) / (person[1] - cy)
+        return t, cx + t * (person[0] - cx)
+
+    def _bearing(self, cam, person):
+        b = math.atan2(person[1] - cam[1], person[0] - cam[0]) - cam[2]
+        return (b + math.pi) % (2 * math.pi) - math.pi
+
+    def test_front_view_hides_both_lower_bodies(self):
+        cam = self._camera("reobserve_front")
+        x1, _, x2, _, height = self.layout["partitions"]["reobserve_screen"]
+        for who, person in self._people().items():
+            with self.subTest(person=who):
+                t, x = self._screen_crossing(cam, person)
+                self.assertTrue(0 < t < 1 and x1 <= x <= x2, "screen not between camera and person")
+                shadow = CAM_Z - (CAM_Z - height) / t   # sight line over the screen top at the person
+                self.assertGreaterEqual(shadow, TROUSERS_Z[1], "trousers visible above the screen")
+                self.assertTrue(self._in_view(cam, person))
+
+    def test_side_view_shows_target_lower_body(self):
+        cam = self._camera("reobserve_side")
+        x1, _, x2, _, _ = self.layout["partitions"]["reobserve_screen"]
+        people = self._people()
+        for dx in (-PERSON_HALF_WIDTH, 0.0, PERSON_HALF_WIDTH):
+            t, x = self._screen_crossing(cam, (people["target"][0] + dx, people["target"][1]))
+            self.assertFalse(0 < t < 1 and x1 <= x <= x2, f"screen hides target trousers (offset {dx})")
+        for who, person in people.items():
+            with self.subTest(person=who):
+                self.assertTrue(self._in_view(cam, person))
+        gap = abs(self._bearing(cam, people["target"]) - self._bearing(cam, people["lookalike"]))
+        halves = sum(math.atan2(PERSON_HALF_WIDTH, math.dist(cam[:2], p)) for p in people.values())
+        self.assertGreater(gap, halves, "people overlap in the side view")
+
+
 class SmallHospitalLayoutTests(LayoutChecks, unittest.TestCase):
     LAYOUT_FILE = "hospital_layout.yaml"
 
