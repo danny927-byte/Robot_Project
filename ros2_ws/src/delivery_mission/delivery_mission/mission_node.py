@@ -284,7 +284,10 @@ class MissionNode(Node):
 
             def ok(res):
                 obs = res.observation if res.observation.valid else None
-                self._run(self.mission.on_find_result(res.decision, obs, res.reason))
+                reason = res.reason
+                if res.decision == M.MATCH and obs is None:  # keep why depth/TF gave no position
+                    reason = f"no_position:{res.observation.reason or 'unknown'}"
+                self._run(self.mission.on_find_result(res.decision, obs, reason))
             self._call("find", req, ok, lambda e: self._run(self.mission.on_find_result(M.HOLD, None, e)))
         self._later(cmd.delay_s, find)
 

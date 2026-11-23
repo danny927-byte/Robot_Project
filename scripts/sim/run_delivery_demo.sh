@@ -83,6 +83,6 @@ done
   echo "== 상태 전이 (mission_node)"
   grep -E '\[delivery_mission\]: \[' "$OUT/launch.log" | sed -E 's/^.*\[([0-9]+)\.[0-9]+\] \[delivery_mission\]: /\1 /'
   echo "== 외형 비교 (appearance_node)"
-  grep -E '\[appearance\]: (registered|find)' "$OUT/launch.log" | sed -E 's/^.*\[([0-9]+)\.[0-9]+\] \[appearance\]: /\1 /' | cut -c1-160
+  grep -E '\[appearance\]: (registered|find|locate)' "$OUT/launch.log" | sed -E 's/^.*\[([0-9]+)\.[0-9]+\] \[appearance\]: /\1 /' | cut -c1-240
   echo "== 결과: $(grep -E '^state: (done|failed|cancelled)' "$OUT/status.log" | head -1) $(grep -A1 -E '^state: (done|failed|cancelled)' "$OUT/status.log" | grep -m1 reason)"
 } | tee "$OUT/summary.txt"

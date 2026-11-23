@@ -240,9 +240,11 @@ class DeliveryMission:
         self._c.sensor_wait += 1
         return True
 
-    def _to_point(self) -> List[Any]:
+    def _to_point(self, after: str = "") -> List[Any]:
         point = self.search.current
         reason = f"point={point} round={self.search.round}"
+        if after:  # why we are searching again (e.g. verify_failed:no_position:too_few_samples)
+            reason += f" after={after}"
         cmds = self._go(SEARCH_MOVE, reason)
         self._c.at_point = 0
         cmds.append(self._nav(point, purpose="observe"))
@@ -383,7 +385,10 @@ class DeliveryMission:
         if self.state == SEARCH_OBSERVE:
             if decision == MATCH and observation is not None:
                 return self._plan_approach("verify", observation, reason)
-            why = reason or ("no_position" if decision == MATCH else "hold")
+            if decision == MATCH:
+                why = reason if reason.startswith("no_position") else "no_position"
+            else:
+                why = reason or "hold"
             self._c.at_point += 1
             if self._c.at_point < self.config.observations_per_point:
                 return [FindTarget(self.delivery_id, delay_s=self.config.reobserve_delay_s)]  # type: ignore[arg-type]
@@ -392,7 +397,8 @@ class DeliveryMission:
             if decision == MATCH and observation is not None:
                 return self._plan_approach("handover", observation, reason)
             if decision == MATCH:
-                return self._approach_lost("verify_failed:no_position")
+                detail = reason if reason.startswith("no_position") else "no_position"
+                return self._approach_lost(f"verify_failed:{detail}")
             return self._approach_lost(f"verify_failed:{reason or decision}")
         return self._ignore("find_result")
 
@@ -418,7 +424,7 @@ class DeliveryMission:
             return self._fail(f"approach_failed:{why}")
         # Re-search from the current observation point.
         cmds: List[Any] = [CancelNavigation()]
-        cmds += self._to_point()
+        cmds += self._to_point(after=why)
         return cmds
 
     def on_handover(self, ok: bool, reason: str = "") -> List[Any]:

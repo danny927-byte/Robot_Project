@@ -886,3 +886,30 @@ PY
   - 평소 실행 1회: 대기 없이 "Nav2 ready", `done` 131.2 s.
   - `colcon test --packages-select delivery_mission`: 35 tests, 0 failures(노드 코드는 단위 테스트 대상 아님).
 - 미확인: 감시 노드가 Nav2를 켠 직후(미션 시작 전) `/delivery/start`가 들어오면 첫 확인에서 이미 active라 기다리지 않는다. 그 사이가 1 s 미만이면 같은 오류가 날 수 있다. 실제 응답 유실 상황에서 이 수정을 거친 전체 데모는 아직 없다(유실 빈도 약 1–3/10).
+
+## 재확인 `no_position` 원인 로그 추가 — 2026-11-24
+
+로비 월드 RPP 7회 중 2회에서 2.5 m 재확인 때 외형은 MATCH인데 위치가 없어(`no_position`) 다시 탐색했지만, 깊이/TF/정지 자세 중 무엇 때문인지 로그에 남지 않았다(위 로비 월드 기록 "미확인"). 원인은 두 곳에서 이유가 버려진 것이었다.
+
+- `appearance_node`는 `_locate()`에서 `TargetObservation.reason`(예: `too_few_samples`, `rgb_depth_not_synchronized`, `tf_unavailable:...`)을 채우지만, `find` 로그는 위치 계산 전에 찍혀 그 이유가 로그에 없었다.
+- `mission_node`는 위치가 무효면 관측을 `None`으로 바꾸면서 `observation.reason`을 버렸고, 미션 코어는 재탐색(`_approach_lost`)할 때 원인 문자열을 상태에 남기지 않았다.
+
+**수정**
+
+- `appearance_node`: MATCH마다 `locate <id>: ok pos=(x,y) depth=… samples=… bbox=[…] cam=(x,y,yaw)` 또는 `locate <id>: no_position reason=… samples=… bbox=[…] cam=(…)`(WARN)을 남긴다. `cam`은 그 순간 카메라 프레임의 `map` 기준 최신 TF 자세(로그 전용)다.
+- `mission_node`: MATCH인데 위치가 무효면 이유를 `no_position:<observation.reason>`으로 넘긴다.
+- 미션 코어: 재탐색 상태 이유에 원인을 붙인다. 예: `search_move point=obs_2 round=0 after=verify_failed:no_position:too_few_samples`. 관찰 단계의 위치 없는 MATCH도 `no_position:<이유>`로 다음 지점에 넘긴다(전에는 `ok`가 넘어갔다).
+- `run_delivery_demo.sh` 요약의 외형 비교 절에 `locate` 줄을 넣었다.
+- 단위 테스트 1개 추가, 기존 위치 없는 MATCH 테스트에 상태 이유 확인 추가. `delivery_mission`·`patient_perception` 테스트 65개 통과.
+
+**서버 확인 (RPP 로비 월드 1회, 이 브랜치)**
+
+`bash scripts/sim/run_delivery_demo.sh layout:=hospital_lobby_layout.yaml controller:=rpp` → `done virtual_handover`, 처방 QR → 인계 약 176 s, "Failed to make progress" 0회, 남은 프로세스 0. 새 로그:
+
+```
+locate …: ok pos=(5.39,10.82) depth=2.87m samples=3120 bbox=[304,96,402,437] cam=(4.40,8.12,-0.22rad)   # obs_2
+locate …: ok pos=(5.40,10.79) depth=2.44m samples=4356 bbox=[160,71,276,474] cam=(4.67,8.42,-0.44rad)   # 2.5 m 재확인
+```
+
+- 이번 회차는 `no_position`이 나오지 않아 실패 쪽 로그(`locate … no_position reason=…`)와 `after=verify_failed:…` 상태 이유는 서버에서 아직 보지 못했다(단위 테스트로만 확인). 원인 구분은 이 로그로 다음 반복 실행에서 한다.
+- 대상 위치 추정은 두 관측에서 3 cm 안으로 같았다. 재확인 때 카메라 방향은 -0.44 rad였고 사람이 화면 왼쪽(bbox x 160–276)에 있었다.

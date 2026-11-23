@@ -175,7 +175,32 @@ class AppearanceNode(Node):
             return res
         obs.observation_id = result.best.observation_id
         self._locate(msg, result.best.bbox, obs)
+        self._log_locate(req.delivery_id, msg, result.best.bbox, obs)
         return res
+
+    def _camera_pose(self, frame_id):
+        """Latest camera pose (x, y, yaw) in target_frame, or None. For logs only."""
+        try:
+            tf = self.tf_buffer.lookup_transform(self.get_parameter("target_frame").value, frame_id, Time())
+        except TransformException:
+            return None
+        t, q = tf.transform.translation, tf.transform.rotation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        return t.x, t.y, yaw
+
+    def _log_locate(self, delivery_id, rgb_msg, bbox, obs):
+        """Why a MATCH did or did not get a position (depth/TF), with the camera pose at that moment."""
+        cam = self._camera_pose(rgb_msg.header.frame_id)
+        cam_txt = f"cam=({cam[0]:.2f},{cam[1]:.2f},{cam[2]:.2f}rad)" if cam else "cam=unknown"
+        box = ",".join(str(int(v)) for v in bbox)
+        if obs.valid:
+            self.get_logger().info(
+                f"locate {delivery_id}: ok pos=({obs.position.x:.2f},{obs.position.y:.2f}) "
+                f"depth={obs.depth_m:.2f}m samples={obs.depth_samples} bbox=[{box}] {cam_txt}")
+        else:
+            self.get_logger().warn(
+                f"locate {delivery_id}: no_position reason={obs.reason} samples={obs.depth_samples} "
+                f"bbox=[{box}] {cam_txt}")
 
     def _locate(self, rgb_msg, bbox, obs):
         depth_msg, info = self.depth, self.info
