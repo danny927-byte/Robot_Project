@@ -706,10 +706,25 @@ PY
 - 1회차 정리 중 스크립트에 SIGTERM을 보내니 `trap cleanup EXIT`가 돌지 않아 launch 그룹(21개)이 남았다(수동으로 INT→TERM→KILL 정리). INT·TERM을 `exit`로 받아 EXIT 트랩이 돌게 했다.
 - 2회차(수정 후): 미션 종료 약 5 s 뒤 스크립트가 스스로 끝나 `summary.txt`에 `state: done reason: virtual_handover`를 남기고, 남은 프로세스 0. 신호로 끊었을 때의 정리는 다시 시험하지 않았다.
 
+**MPPI 전체 배송 1회 (2026-11-23, `main` 4479a1c, #34 포함)**
+
+`bash scripts/sim/run_delivery_demo.sh layout:=hospital_lobby_layout.yaml controller:=mppi`. `controller_server`의 `FollowPath.plugin`이 `nav2_mppi_controller::MPPIController`인 것을 확인했다.
+
+- 장면 성능(배송 중): RTF 1.00, `/camera/image` 9.9 Hz, `/scan` 9.9 Hz. RPP 1회차의 카메라 6.5–8.1 Hz보다 높지만 측정 시점이 달라 제어기 차이로 보지 않는다.
+- 결과 `done virtual_handover`, 처방 QR → 인계 176.2 s. "Failed to make progress"·회복 동작 0회, Nav2 목표 6개 모두 성공.
+- 구간: 약국 80.5 s, 약국 → 대기실 43.9 s, 재확인 접근 3.9 s, 인계 접근 7.1 s. 약국 봉투 QR 한 번에 판독(`decoded=1`).
+- 탐색: obs_1 HOLD(0.195, 0.192) → obs_2 MATCH 0.882 → 2.5 m 재확인 MATCH 0.884 → 1.0 m 인계. 재확인 `no_position`은 나오지 않았다.
+- 스크립트가 미션 종료 약 9 s 뒤 끝나 출발점 복귀 주행은 도중에 취소됐다(`Goal canceled`). 복귀 시간·위치 오차는 이 실행에서 재지 않았다. 남은 프로세스 0.
+
+| 제어기 | 회차 | 처방 QR → 인계 | 약국 구간 | 약국 → 대기실 | 재확인 재탐색 |
+|---|---|---|---|---|---|
+| RPP | 2 | 203.4 / 178.2 s | 81.5 / 81.4 s | 42.9 / 43.1 s | 1 / 0 |
+| MPPI | 1 | 176.2 s | 80.5 s | 43.9 s | 0 |
+
 **미확인**
 
 - 회전한 접수대 메시 방향, 행인 모델 표시(headless 실행이라 화면을 보지 않았다).
-- 로비 월드 배송 성공률(2회뿐), MPPI로 로비 월드 배송, 행인 근처 회피(이번 경로는 행인 옆을 지나지 않았는지 확인하지 않았다), 재확인 `no_position`의 원인 구분.
+- 로비 월드 배송 성공률(RPP 2회, MPPI 1회뿐), 행인 근처 회피(경로가 행인 옆을 지났는지 확인하지 않았다), 재확인 `no_position`의 원인 구분, 로비 월드 출발점 복귀(MPPI).
 
 ## MPPI 목표 앞 정지 원인과 수정 — 2026-11-23
 
