@@ -53,3 +53,18 @@ ros2 launch hospital_sim hospital.launch.py
 대상은 ROS 2 Jazzy + Gazebo Sim 8.15/Harmonic입니다. GUI를 끈 `headless:=true`도 EGL 옵션을 쓰지 않으며, Ogre1/GLX를 사용하므로 로그인된 디스플레이가 필요합니다. `LIBGL_ALWAYS_SOFTWARE=1`은 launch에서 설정합니다. CMake는 준비된 모델을 share 경로에 설치하며 실행은 설치된 경로를 사용합니다. 자산을 준비/변경한 뒤에는 다시 빌드해야 합니다. 카메라 단독 시험은 공개 자산 없이도 빌드·실행할 수 있습니다.
 
 소형 병원의 카메라·LiDAR 동시 렌더링, 사람 검출·재매칭, QR 디코딩과 Nav2 왕복은 서버 미검증입니다. 카메라 단독 시험의 실측을 소형 병원 전체의 성공으로 해석하지 않습니다.
+
+## 로비형 병원 (`hospital_lobby`)
+
+`config/hospital_lobby_layout.yaml`에서 만든 18 × 22 m 월드입니다. 아래 로비(접수대·처방 QR·환자 A), 가운데 폭 5 m 복도(정지 행인 2명), 로비 옆 대기실, 복도 끝 약국으로 구성됩니다. 나머지 공간은 벽으로 막았습니다. 설계는 `docs/superpowers/specs/2026-11-22-hospital-lobby-world-design.md`에 있습니다.
+
+```bash
+python3 ros2_ws/src/hospital_sim/scripts/generate_world.py --layout hospital_lobby_layout.yaml   # 레이아웃을 고친 뒤
+ros2 launch hospital_sim hospital.launch.py layout:=hospital_lobby_layout.yaml
+ros2 launch hospital_bringup delivery_demo.launch.py layout:=hospital_lobby_layout.yaml
+```
+
+- `layout`의 기본값은 `hospital_layout.yaml`(`hospital_small`)이며, 기본 실행은 이전과 같습니다. 월드·지도·로봇 시작 위치·AMCL 초기 위치·미션 이동 지점·시나리오가 모두 같은 레이아웃을 따릅니다.
+- 접수 구역은 `hospital_small`을 (+0.5, +1.5), 대기실은 (0, +2)만큼 평행 이동한 배치라 QR·외형 등록·관찰 지점의 시야가 같습니다.
+- 행인은 `passersby` 키에 두며 환자(`people`)로 취급하지 않습니다. 지도에는 사람을 넣지 않습니다. 행인 모델(`passerby_gray`, `passerby_navy`)은 `prepare_assets.py`가 만듭니다.
+- `scripts/sim/`의 실험 도구는 여전히 `hospital_small` 레이아웃을 읽습니다.

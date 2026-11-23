@@ -73,6 +73,13 @@ PATIENT_VARIANTS = [
     ('patient_yellow', (0.90, 0.80, 0.10)),
 ]
 
+# Corridor passers-by (config/hospital_lobby_layout.yaml passersby.*.asset). Neutral colours
+# that no patient wears, so a passer-by is never an appearance match for the delivery target.
+PASSERBY_VARIANTS = [
+    ('passerby_gray', (0.50, 0.50, 0.50)),
+    ('passerby_navy', (0.10, 0.15, 0.45)),
+]
+
 
 def garment_part(hsv):
     """Classify one texel of the MaleVisitor texture (OpenCV HSV, H 0-179).
@@ -158,7 +165,7 @@ def prepare(manifest, cache, output, offline):
         if texture is None:
             raise FileNotFoundError('MaleVisitor.png texture missing from the Fuel archive')
         texture_hsv = cv2.cvtColor(texture, cv2.COLOR_BGR2HSV)
-        for name, rgb in PATIENT_VARIANTS:
+        for name, rgb in PATIENT_VARIANTS + PASSERBY_VARIANTS:
             target = stage / name
             shutil.copytree(male, target)
             obj = target / 'meshes/MaleVisitorStatic.obj'
@@ -199,7 +206,7 @@ def main():
     args = parser.parse_args()
     manifest = json.loads((PKG / 'config/public_assets.json').read_text())
     prepare(manifest, args.cache, args.output, args.offline)
-    print(f'Prepared {len(manifest["assets"])} source models and {len(PATIENT_VARIANTS)} patient variants: {args.output}')
+    print(f'Prepared {len(manifest["assets"])} source models and {len(PATIENT_VARIANTS)} patient and {len(PASSERBY_VARIANTS)} passer-by variants: {args.output}')
 
 
 if __name__ == '__main__':
