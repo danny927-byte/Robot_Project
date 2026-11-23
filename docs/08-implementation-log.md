@@ -788,3 +788,40 @@ PY
 - 약국 노드가 취소를 로그에 남기지 않아, 시간 초과 뒤 `CancelPreparation`이 약국에서 처리됐는지 로그로 확인하지 못했다.
 - 봉투 QR 판독 재시도 간격·자세 보정. (`run_delivery_demo.sh` 상태 구독 경쟁은 `feat/hospital-lobby-world`에서 고쳤다: 위 로비형 병원 월드 기록.)
 - 사람이 움직이는 장면에서의 MPPI, 제어 연산 시간.
+
+## 약국 목표 변경 뒤 RPP 전체 배송 10회 — 2026-11-23
+
+**조건**: `main` 4a4fe37(약국 목표 (10.6, 6.9)), RPP, 기본 탐색 전략(fixed), 실행마다 새 `data_dir`·격리된 `ROS_DOMAIN_ID`/`GZ_PARTITION`, 띄운 프로세스 그룹만 정리. 실행기는 `run_delivery_demo.sh`와 같은 흐름에 상태 구독 재시도만 더한 로컬 복사본(Git 제외). launch 뒤 `/delivery/start`까지 대기는 1–3회 75 s, 4–10회 45 s(미션은 Nav2 활성화를 스스로 기다리므로 결과에는 영향 없음). 서버 load average 10 안팎.
+
+| 결과 | 횟수 | 처방 QR → 인계 | 비고 |
+|---|---|---|---|
+| `done` (`virtual_handover`) | 9 / 10 | 130.7–135.7 s (7회), 151.3·151.8 s (2회) | 인계 뒤 36.4–37.4 s에 출발점 도착 |
+| `failed` | 1 / 10 | 19.6 s | 5회차 `nav_failed:pharmacy:status=6` |
+
+- 성공 9회 모두 obs_1 HOLD(최고 0.183–0.210) → obs_2 MATCH(0.889–0.896) → 2.5 m 재확인 MATCH(0.889–0.900) → 1.0 m 인계. 약국 봉투 QR 판독 실패 0회.
+- 이전 위치((10.6, 7.1), 2026-11-22)의 10회는 9회 성공 144.9–146.2 s였다. 이번에 시간이 짧은 것은 `/delivery/start` 시각부터 잰 값이라 Nav2 대기가 빠진 차이도 섞여 있어, 약국 위치 변경의 효과로 해석하지 않는다.
+- **Nav2 시작 단계 문제 3/10 (감시 노드 개입이 있는 전체 데모를 처음 관찰)**
+  - 9·10회차: `map_server` change_state 응답 유실("failed to send response ... (timeout)"). 45 s 뒤 감시 노드가 `map_server`·`amcl`을 직접 activate("localization: all active"), 3 s 뒤 미션이 Nav2 준비를 확인하고 정상 진행해 `done`. 대기 약 20 s만큼 미션 시간이 길다(151 s).
+  - 5회차: `controller_server` change_state 응답 유실. 감시 노드가 `controller_server`·`planner_server`·`behavior_server`·`bt_navigator`를 차례로 켜 `bt_navigator`가 active가 됐지만, 미션이 그 직후 보낸 약국 목표가 "Initial robot pose is not available"(TF "extrapolation into the past")로 바로 중단됐다. 재시도도 0.1 s 뒤 같은 이유로 중단되어 미션이 실패했다. 이어서 보낸 출발점 복귀 목표도 같은 오류였고, 로봇은 출발점에서 움직이지 않았다.
+  - 즉 감시 노드 복구 자체는 세 번 모두 동작했다. 남은 구멍은 미션이 `bt_navigator` active만 보고 바로 목표를 보내는 것이다. 주행 그룹이 늦게 켜진 직후에는 로봇 위치 TF가 아직 맞지 않을 수 있다.
+- 응답 유실 빈도가 이전 측정(1/10)보다 높다. 이번에는 서버 부하가 높았지만(load average 10 안팎) 관계는 확인하지 못했다.
+
+**미확인 / 다음 후보**
+
+- 미션의 Nav2 준비 판단에 위치(TF `map→base_link`) 확인을 더하거나, "Initial robot pose is not available"로 중단되면 지연 뒤 재시도하는 수정(코드 변경, 아직 안 함).
+- change_state 응답 유실 빈도와 서버 부하의 관계.
+
+## 늦게 켜진 Nav2에 바로 보낸 목표 중단 수정 — 2026-11-23
+
+- 증상(앞 절 10회 중 5회차): 감시 노드가 `bt_navigator`를 configure→activate한 지 0.36 s 뒤 미션 목표가 도착해 "Initial robot pose is not available"로 중단됐다. TF 오류는 "Requested time 62.118 but the earliest data is at time 62.800 (base_link → map)"였다.
+- 원인: AMCL은 `map→odom`을 `transform_tolerance`(1.0 s)만큼 앞선 시각으로 발행한다. 막 configure된 `bt_navigator`의 TF 버퍼에는 그 뒤 시각의 데이터만 있어 약 1 s 동안 현재 시각의 로봇 위치를 찾지 못한다. 수명주기 관리자는 configure와 activate 사이에 약 2.6 s를 두어 드러나지 않았고, 감시 노드는 노드를 차례로 바로 켜 0.16 s 만에 activate했다.
+- 재현(서버, `hospital.launch.py` + `nav2.launch.py`, RPP, 로컬 스크립트):
+  - 관리자 RESET → STARTUP 뒤 바로 목표: 4/4 성공.
+  - 관리자 RESET 뒤 감시 노드처럼 `controller_server`→`planner_server`→`behavior_server`→`bt_navigator`를 직접 configure·activate하고 바로 목표: 2/2 중단(status 6, "Initial robot pose is not available").
+  - 같은 방식에서 3 s 뒤 목표: 2/2 성공.
+- 수정(`delivery_mission/mission_node.py`): 미션이 Nav2를 기다리는 동안 `bt_navigator`가 active가 아니거나 action server·상태 서비스가 없는 것을 한 번이라도 봤다면, active 확인 뒤 `nav2_settle_s`(기본 3.0 s)를 기다렸다가 목표를 보낸다. 첫 확인에서 이미 active였던 경우(평소 실행)는 기다리지 않는다.
+- 확인(서버 Gazebo 전체 배송, RPP):
+  - `/delivery/start` 뒤 Nav2 주행 그룹을 감시 노드 방식으로 켠 경우: "nav#1 Nav2 ready, settling 3.0 s" 뒤 진행해 `done`, 위치 TF 오류 0회. 2.5 m 재확인에서 MATCH(0.899)였지만 위치가 없어 관찰 지점으로 돌아간 뒤 다시 접근했다(기존 설계 동작).
+  - 평소 실행 1회: 대기 없이 "Nav2 ready", `done` 131.2 s.
+  - `colcon test --packages-select delivery_mission`: 35 tests, 0 failures(노드 코드는 단위 테스트 대상 아님).
+- 미확인: 감시 노드가 Nav2를 켠 직후(미션 시작 전) `/delivery/start`가 들어오면 첫 확인에서 이미 active라 기다리지 않는다. 그 사이가 1 s 미만이면 같은 오류가 날 수 있다. 실제 응답 유실 상황에서 이 수정을 거친 전체 데모는 아직 없다(유실 빈도 약 1–3/10).
