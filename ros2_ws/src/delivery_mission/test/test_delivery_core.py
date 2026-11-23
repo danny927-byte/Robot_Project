@@ -209,6 +209,18 @@ class MissionTests(unittest.TestCase):
         cmds = m.on_find_result(M.MATCH, observation=None)
         self.assertNotIn("PlanApproach", kinds(cmds))
         self.assertEqual(m.state, M.SEARCH_MOVE)                        # re-search, no handover
+        self.assertIn("after=verify_failed:no_position", m.reason)
+
+    def test_no_position_detail_reaches_status(self):
+        m = self.m
+        cmds = self._to_waiting_room()
+        m.on_nav_result(nav(cmds).tag, True)
+        m.on_find_result(M.MATCH, observation=(3.0, 1.0))
+        cmds = m.on_approach_plan(goal=(2.0, 1.0, 0.0))
+        m.on_nav_result(nav(cmds).tag, True)
+        m.on_find_result(M.MATCH, observation=None, reason="no_position:too_few_samples")
+        self.assertEqual(m.state, M.SEARCH_MOVE)
+        self.assertIn("after=verify_failed:no_position:too_few_samples", m.reason)
 
     def test_standoff_config_validated(self):
         with self.assertRaises(ValueError):
