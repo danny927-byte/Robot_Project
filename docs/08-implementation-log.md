@@ -685,10 +685,31 @@ PY
 - 탐색 기하(`layout_geometry` + `visible_seats`): 두 레이아웃에서 obs_1 = chair 0·1, obs_2 = chair 1·2, obs_3 = chair 0·1·2로 같다.
 - `colcon build --packages-select hospital_sim hospital_bringup` 성공. `layout:=nope.yaml`은 설치 경로를 담은 `layout not found` 오류로 끝난다.
 
+**서버 Gazebo 전체 배송 2회 (2026-11-23, RPP)**
+
+`bash scripts/sim/run_delivery_demo.sh layout:=hospital_lobby_layout.yaml controller:=rpp`(스크립트가 남은 인자를 launch로 넘기도록 고침). 실행마다 새 `data_dir`, `ROS_DOMAIN_ID`·`GZ_PARTITION` 격리, 다른 시뮬레이션 없음. 시간은 미션 로그 시각(실제 시간).
+
+- 장면 성능(1회차, 배송 중): RTF 1.00, `/camera/image` 6.5–8.1 Hz, `/scan` 9.9 Hz.
+- 두 회 모두 `done virtual_handover`, "Failed to make progress" 0회, Nav2 목표 전부 성공.
+
+| 회차 | 처방 QR → 인계 | 약국 구간 | 약국 → 대기실 | 탐색 | 외형 점수 |
+|---|---|---|---|---|---|
+| 1 | 203.4 s | 81.5 s | 42.9 s | obs_1 HOLD → obs_2 MATCH → 재확인 실패 → obs_2 HOLD → obs_3 MATCH → 재확인 MATCH → 인계 | 0.185/0.244 → 0.879 → (0.879) → 0.586 → 0.882 |
+| 2 | 178.2 s | 81.4 s | 43.1 s | obs_1 HOLD → obs_2 MATCH → 재확인 MATCH → 인계 | 0.186/0.185 → 0.884 → 0.883 |
+
+- 1회차 재확인 실패: 2.5 m 재확인 위치 (4.80, 8.34)에서 외형은 MATCH 0.879였지만 미션이 위치 없는 MATCH로 받아 `verify_failed:no_position`(깊이·TF 무효) 경로로 다시 탐색했다(`mission.py` `on_find_result`). 설계대로의 추가 관찰이며, 이유 문자열이 로그에 남지 않아 깊이 무효인지 TF 문제인지는 구분하지 못했다. 다시 탐색해 obs_3에서 찾은 뒤 정상 인계했고, 출발점 복귀 53.6 s.
+- 약국 봉투 QR은 (9.0, 18.8) 정지 위치에서 두 회 모두 한 번에 읽혔다.
+
+**`run_delivery_demo.sh` 수정 (이 브랜치)**
+
+- 1회차에도 `ros2 topic echo /delivery/status`가 미션 노드보다 먼저 떠서 "does not appear to be published yet"로 끝났다(위 2026-11-23 기록과 같은 경쟁). 메시지 형식(`delivery_interfaces/msg/DeliveryStatus`)과 `transient_local`·`reliable` QoS를 주어 발행자가 없어도 구독하고 기다리게 했다.
+- 1회차 정리 중 스크립트에 SIGTERM을 보내니 `trap cleanup EXIT`가 돌지 않아 launch 그룹(21개)이 남았다(수동으로 INT→TERM→KILL 정리). INT·TERM을 `exit`로 받아 EXIT 트랩이 돌게 했다.
+- 2회차(수정 후): 미션 종료 약 5 s 뒤 스크립트가 스스로 끝나 `summary.txt`에 `state: done reason: virtual_handover`를 남기고, 남은 프로세스 0. 신호로 끊었을 때의 정리는 다시 시험하지 않았다.
+
 **미확인**
 
-- Gazebo에서 `hospital_lobby` 실행(같은 서버에서 다른 Nav2 실험이 돌고 있어 띄우지 않았다): RTF, `/camera/image`·`/scan` Hz, 회전한 접수대 메시 방향, 행인 모델 표시.
-- Nav2 주행: 넓은 복도에서 AMCL 위치 추정, 지도에 없는 행인 회피, 전체 배송 데모.
+- 회전한 접수대 메시 방향, 행인 모델 표시(headless 실행이라 화면을 보지 않았다).
+- 로비 월드 배송 성공률(2회뿐), MPPI로 로비 월드 배송, 행인 근처 회피(이번 경로는 행인 옆을 지나지 않았는지 확인하지 않았다), 재확인 `no_position`의 원인 구분.
 
 ## MPPI 목표 앞 정지 원인과 수정 — 2026-11-23
 
@@ -765,5 +786,5 @@ PY
 
 - 수정 설정의 배송 데모는 제어기당 1회뿐이다(성공률 미측정). 약국 목표 변경이 RPP 10회 성공률에 주는 영향도 다시 재지 않았다.
 - 약국 노드가 취소를 로그에 남기지 않아, 시간 초과 뒤 `CancelPreparation`이 약국에서 처리됐는지 로그로 확인하지 못했다.
-- 봉투 QR 판독 재시도 간격·자세 보정, `run_delivery_demo.sh` 상태 구독 경쟁 수정.
+- 봉투 QR 판독 재시도 간격·자세 보정. (`run_delivery_demo.sh` 상태 구독 경쟁은 `feat/hospital-lobby-world`에서 고쳤다: 위 로비형 병원 월드 기록.)
 - 사람이 움직이는 장면에서의 MPPI, 제어 연산 시간.

@@ -55,6 +55,8 @@ cleanup() {
   echo "남은 프로세스(그룹 $LP): $(pgrep -g "$LP" | wc -l)"
 }
 trap cleanup EXIT
+trap 'exit 130' INT   # 신호로 끝나도 EXIT 트랩(정리)이 돌게 한다
+trap 'exit 143' TERM
 
 sleep "$WARMUP"
 if ! kill -0 "$LP" 2>/dev/null; then
@@ -63,7 +65,9 @@ if ! kill -0 "$LP" 2>/dev/null; then
   exit 1
 fi
 
-ros2 topic echo /delivery/status > "$OUT/status.log" 2>&1 &
+# 형식을 주면 발행자가 아직 없어도 구독하고 기다린다. 상태는 transient local로 발행되어 늦게 붙어도 받는다.
+ros2 topic echo --qos-durability transient_local --qos-reliability reliable \
+  /delivery/status delivery_interfaces/msg/DeliveryStatus > "$OUT/status.log" 2>&1 &
 EP=$!
 timeout 30 ros2 service call /delivery/start std_srvs/srv/Trigger > "$OUT/start.log" 2>&1
 tail -1 "$OUT/start.log"
