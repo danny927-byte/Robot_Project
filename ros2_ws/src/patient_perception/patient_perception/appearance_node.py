@@ -80,7 +80,10 @@ class AppearanceNode(Node):
                                  qos_profile_sensor_data)
         self.debug_pub = self.create_publisher(Image, "/perception/debug_image", 2)
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Own thread: _locate waits up to tf_timeout_s inside a service callback, and with the default
+        # (spin_thread=False) no TF arrives while that callback blocks the executor, so a frame 2 ms
+        # newer than the last TF always timed out (tf_unavailable: extrapolation, docs/08 2026-11-28).
+        self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=True)
         self.create_service(RegisterAppearance, "/perception/register_appearance", self._register)
         self.create_service(FindTarget, "/perception/find_target", self._find)
         self._ref_cache = {}
