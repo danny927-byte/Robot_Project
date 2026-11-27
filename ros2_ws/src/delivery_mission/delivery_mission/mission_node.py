@@ -332,11 +332,21 @@ class MissionNode(Node):
         tag = cmd.tag
         self._latest_nav_tag = tag
         self.get_logger().info(f"nav#{tag} {cmd.purpose} -> {cmd.place or 'pose'} "
-                               f"({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})")
-        if self._nav2_ready and self.nav.server_is_ready():
-            self._dispatch_goal(tag, pose)
+                               f"({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})"
+                               + (f" after {cmd.delay_s:.1f} s" if cmd.delay_s > 0 else ""))
+
+        def send():
+            if self._latest_nav_tag != tag:
+                return  # superseded (cancel, new goal) while waiting
+            if self._nav2_ready and self.nav.server_is_ready():
+                self._dispatch_goal(tag, pose)
+            else:
+                self._wait_nav2_ready(tag, pose)
+        # Retry delay on the wall clock: it only has to let controller_server finish the aborted goal.
+        if cmd.delay_s > 0:
+            self._wall_later(cmd.delay_s, send)
         else:
-            self._wait_nav2_ready(tag, pose)
+            send()
 
     def _wait_nav2_ready(self, tag, pose):
         """Poll until bt_navigator is active, then send; fail the goal only after the timeout.
