@@ -968,3 +968,31 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 - 좁은 곳 통과와 RPP/MPPI/DWB 동작은 작은 반지름으로 달라질 수 있다.
 - 공식 `ros-jazzy-turtlebot4-simulator` 설치 여부(이 브랜치는 필요 없음).
 
+**서버 확인 (2026-11-28, 이 브랜치, 워크트리에서 격리 실행)**
+
+조건: 다른 시뮬레이션 없음(시작 시 load 0.9), `ROS_DOMAIN_ID`·`GZ_PARTITION` 격리, `LIBGL_ALWAYS_SOFTWARE=1`, 가중치 `yolo26n.onnx`, 제어기 RPP(기본).
+
+- 빌드·테스트: `colcon build --packages-up-to hospital_bringup` 성공. `hospital_sim` 테스트 33개 통과(서버에서는 건너뛴 것 없음).
+- 단독 실행(`hospital_small`, 20 s씩):
+
+  | 항목 | `turtlebot4` | `delivery_bot` |
+  |---|---|---|
+  | `/camera/image` | 8.3 Hz (800x600) | 8.6 Hz (640x480) |
+  | `/scan` | 9.7 Hz | 9.8 Hz |
+  | RTF (`/clock` 대 벽시계) | 0.97 | 0.98 |
+
+- 자세: 스폰 뒤 `gz model -m turtlebot4 -p` (0.5, 1.5, 0.0), roll·pitch 0. `/cmd_vel` 1.0 m/s·3.0 rad/s를 넣으면 `/odom` 최대 0.306 m/s·1.9 rad/s로, DiffDrive 한계가 Harmonic에서 적용된다. 주행 뒤에도 z·roll·pitch 0.
+- TF `base_link → oakd_rgb_camera_optical_frame`: (-0.060, 0, 0.243), 광축(optical z)이 `base_link`에서 (0.969, 0, 0.247), 즉 앞쪽 위로 14.3°.
+- `grab_frame.py`: RGB 800x600 `rgb8`, `frame_id` `oakd_rgb_camera_optical_frame`. 등록 위치에서 처방 QR 판과 환자 A 전신이 화면 안(두 월드 모두).
+- `scan_peek.py`: 360개 모두 유효, 최소 0.377 m(뒤쪽 벽). 0.3 m 아래 값 없음, 몸체를 찍지 않는다.
+- 전체 배송, `hospital_small`: `done virtual_handover`. 처방 QR → 인계 135 s, 처방·봉투 QR 각각 1회에 판독, obs_1 HOLD(0.213, 0.194) → obs_2 MATCH 0.854 → 2.5 m 재확인 MATCH 0.870 → 인계. `locate` 2회 모두 `ok`(깊이 3.06 m, 2.77 m), "Failed to make progress" 0회, 인계 37.0 s 뒤 출발점(AMCL 0.11 m 안).
+- 전체 배송, `hospital_lobby` 1차: `failed prescription_unreadable:no_qr`. QR은 화면 안에 다 보이는데 OpenCV 4.6 `detect()`는 위치를 찾고 전체 화면 디코딩은 실패했다(실시간 프레임 120장 중 0장). `detectMulti()`는 위치도 못 찾았다. 같은 화면에서 찾은 위치 주변을 잘라 2배로 키우면 판독된다. `delivery_bot`의 로비 등록 화면은 그대로 판독된다.
+  - 수정: `delivery_mission/core/qr.py` `decode_qr`가 기존 두 방법(전체·흰 여백) 모두 실패하면 `detectMulti`(없으면 `detect`)로 찾은 코드 주변(한 변의 25% 여백)을 잘라 2배로 키워 다시 읽는다. 단위 테스트 1개 추가(전체 화면 판독 실패를 흉내 냄), `delivery_mission` 테스트 37개 통과. 서버 프레임 3장(TB4 소형·로비, `delivery_bot` 로비) 모두 판독.
+- 전체 배송, `hospital_lobby` 2차(QR 수정 뒤): 처방·봉투 QR 모두 1회에 판독. 그러나 `failed target_not_found:below_min_score`. obs_1–3 두 바퀴 최고 점수 0.556(환자 A), 기준 0.6 미달. 인계 없이 59.2 s 뒤 출발점 도착(0.14 m 안). "Failed to make progress" 0회.
+  - 원인: 등록 때 저장한 기준 외형이 상반신만이다. 로비 접수 화면에서 `yolo26n`이 환자 A를 상반신 상자 [288, 143, 401, 277] 점수 0.71로 내고, 전신 상자 [280, 144, 402, 536]은 0.12로 임계값(0.4) 아래다(`drop_contained`와 무관). 그래서 기준 `upper` 영역이 얼굴, `lower` 영역이 상의가 됐다. 같은 TB4 시점의 소형 월드 등록 화면은 전신 상자 0.80이 나온다. 낮은 시점(0.24 m)에서 올려다볼 때 다리 뒤에 접수 데스크·의자가 겹치는 것이 차이로 보인다(`delivery_bot` 로비 등록은 전신 0.63).
+  - 등록은 `require_all_parts_at_registration`만 보므로 상반신 상자에서도 두 영역이 "유효"로 통과한다. 이 브랜치에서는 고치지 않았다.
+
+**남은 것**
+
+- TB4 로비 등록: 전신이 아닌 상자를 등록에서 거부하고 다시 관찰하는 검사(예: 상자 아래 끝이 바닥 근처인지, 세로/가로 비)와, 로비에서 TB4로 전신이 잡히는 등록 자세(거리·카메라 기울기) 중 무엇으로 갈지 결정이 필요하다. 로비 1회만 실행했다.
+- 로비 TB4 데모 재시도는 위 결정 뒤. MPPI/DWB 비교는 하지 않았다.

@@ -77,6 +77,21 @@ class QrTests(unittest.TestCase):
         cv2.rectangle(frame, (10, 10), (120, 300), (0, 0, 255), -1)
         self.assertEqual(decode_qr(frame), [BAG_OK])
 
+    def test_crop_fallback_when_full_frame_decode_fails(self):
+        # Server lobby frame (TurtleBot 4): detect() finds the code, full-frame decode returns nothing.
+        from unittest import mock
+        from delivery_mission.core import qr as Q
+        frame = np.full((600, 800), 190, np.uint8)
+        code = encode_qr(RX_TEXT, module_px=4)
+        h, w = code.shape
+        frame[60:60 + h, 450:450 + w] = code
+        real = Q._decode_gray
+
+        def full_frame_fails(gray):
+            return [] if gray.shape[0] >= 600 else real(gray)
+        with mock.patch.object(Q, "_decode_gray", side_effect=full_frame_fails):
+            self.assertEqual(decode_qr(frame), [RX_TEXT])
+
     def test_no_qr_and_bad_input(self):
         self.assertEqual(decode_qr(np.zeros((100, 100, 3), np.uint8)), [])
         self.assertEqual(decode_qr(np.zeros((0, 0), np.uint8)), [])

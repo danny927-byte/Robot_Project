@@ -43,7 +43,36 @@ def decode_qr(image: np.ndarray) -> List[str]:
         # touches its edge (e.g. 140-char payload at 6-7 px/module). A white margin fixes it.
         pad = max(16, min(gray.shape[:2]) // 10)
         texts = _decode_gray(cv2.copyMakeBorder(gray, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255))
+    if not texts:
+        # OpenCV 4.6 can locate a code yet fail to decode it in the full frame (TurtleBot 4 OAK-D tilted
+        # up 0.25 rad in the lobby world, 800x600, 2026-11-28). Decoding a crop around each located
+        # code, enlarged 2x, reads it.
+        texts = _decode_located_crops(gray)
     return texts
+
+
+def _decode_located_crops(gray: np.ndarray) -> List[str]:
+    detector = cv2.QRCodeDetector()
+    try:
+        ok, points = detector.detectMulti(gray)
+        if not ok or points is None:  # detectMulti missed the lobby code that detect() finds
+            ok, points = detector.detect(gray)
+    except cv2.error:
+        return []
+    if not ok or points is None:
+        return []
+    h, w = gray.shape[:2]
+    texts: List[str] = []
+    for quad in np.asarray(points, dtype=np.float32).reshape(-1, 4, 2):
+        (x0, y0), (x1, y1) = quad.min(axis=0), quad.max(axis=0)
+        margin = 0.25 * max(x1 - x0, y1 - y0)
+        xa, ya = max(0, int(x0 - margin)), max(0, int(y0 - margin))
+        xb, yb = min(w, int(np.ceil(x1 + margin))), min(h, int(np.ceil(y1 + margin)))
+        if xb - xa < 8 or yb - ya < 8:
+            continue
+        crop = cv2.resize(gray[ya:yb, xa:xb], None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)
+        texts.extend(_decode_gray(crop))
+    return list(dict.fromkeys(texts))
 
 
 def _decode_gray(gray: np.ndarray) -> List[str]:
