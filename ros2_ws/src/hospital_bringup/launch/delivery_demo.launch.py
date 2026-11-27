@@ -12,6 +12,10 @@ Failure-path demo: prep_time_s:= (virtual pharmacy, default 20) and prep_timeout
 (mission wait at the counter, default 120). E.g. prep_time_s:=600 prep_timeout_s:=30
 ends the mission as failed (preparation_timeout) and returns home.
 
+Select the robot with robot:=delivery_bot|turtlebot4 (default delivery_bot, share/hospital_sim/
+config/robots.yaml): model, bridge, sensor TFs, Nav2 footprint overrides and the approach
+footprint follow it. Topic names stay the same, so the other nodes do not change.
+
 Select the world with layout:=<file in share/hospital_sim/config/> (default hospital_layout.yaml).
 World, map, start pose and mission locations follow it.
 
@@ -20,13 +24,27 @@ subfolders runtime/ and reference/). Run from the repository root.
 """
 import os
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, TimerAction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+
+def _approach_planner(context):
+    """approach_planner with the selected robot's footprint_radius (robots.yaml)."""
+    sim = get_package_share_directory("hospital_sim")
+    name = LaunchConfiguration("robot").perform(context)
+    with open(os.path.join(sim, "config", "robots.yaml"), encoding="utf-8") as f:
+        robots = yaml.safe_load(f)
+    if name not in robots:
+        raise RuntimeError(f"unknown robot '{name}' (robots.yaml: {', '.join(robots)})")
+    return [Node(package="target_navigation", executable="approach_planner_node", name="approach_planner",
+                 output="screen", parameters=[{"use_sim_time": True,
+                                               "footprint_radius": float(robots[name]["footprint_radius"])}])]
 
 
 def generate_launch_description():
@@ -39,6 +57,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml"),
+        DeclareLaunchArgument("robot", default_value="delivery_bot", choices=["delivery_bot", "turtlebot4"]),
         DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),
@@ -51,13 +70,15 @@ def generate_launch_description():
 
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(sim, "launch", "hospital.launch.py")),
                                  launch_arguments={"headless": LaunchConfiguration("headless"),
-                                                   "layout": layout_name}.items()),
+                                                   "layout": layout_name,
+                                                   "robot": LaunchConfiguration("robot")}.items()),
         # Give Gazebo time to start and the robot to spawn before localisation starts.
         TimerAction(period=8.0, actions=[
             IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "nav2.launch.py")),
                                      launch_arguments={"controller": LaunchConfiguration("controller"),
                                                        "params": LaunchConfiguration("nav2_params"),
-                                                       "layout": layout_name}.items()),
+                                                       "layout": layout_name,
+                                                       "robot": LaunchConfiguration("robot")}.items()),
         ]),
 
         Node(package="delivery_mission", executable="qr_scanner_node", name="qr_scanner", output="screen",
@@ -68,8 +89,7 @@ def generate_launch_description():
         Node(package="patient_perception", executable="appearance_node", name="appearance", output="screen",
              parameters=[sim_time, {"model_path": LaunchConfiguration("model_path"),
                                     "reference_dir": PathJoinSubstitution([data_dir, "reference"])}]),
-        Node(package="target_navigation", executable="approach_planner_node", name="approach_planner",
-             output="screen", parameters=[sim_time]),
+        OpaqueFunction(function=_approach_planner),
         Node(package="delivery_mission", executable="mission_node", name="delivery_mission", output="screen",
              parameters=[sim_time, {"layout_file": layout,
                                     "search_strategy": LaunchConfiguration("search_strategy"),

@@ -932,3 +932,39 @@ locate …: ok pos=(5.40,10.79) depth=2.44m samples=4356 bbox=[160,71,276,474] c
 
 - 이번 회차는 `no_position`이 나오지 않아 실패 쪽 로그(`locate … no_position reason=…`)와 `after=verify_failed:…` 상태 이유는 서버에서 아직 보지 못했다(단위 테스트로만 확인). 원인 구분은 이 로그로 다음 반복 실행에서 한다.
 - 대상 위치 추정은 두 관측에서 3 cm 안으로 같았다. 재확인 때 카메라 방향은 -0.44 rad였고 사람이 화면 왼쪽(bbox x 160–276)에 있었다.
+
+## TurtleBot 4 로봇 옵션 — 2026-11-27
+
+TurtleBot 3 대신 TurtleBot 4를 고른 이유: OAK-D(RGB-D)가 기본 센서이고 ROS 2 Jazzy·Gazebo Harmonic 공식 시뮬레이터가 있다. 기존 `delivery_bot`은 기본값으로 두고 `robot:=turtlebot4`를 추가했다. 자세한 표와 설치 방법은 `ros2_ws/src/hospital_sim/README.md` "로봇 선택".
+
+**구현**
+
+- `hospital_sim/config/robots.yaml`: 로봇 프로필(모델, 브리지, Nav2 덮어쓰기, `footprint_radius`, 라이다·카메라 자세). `hospital.launch.py`·`nav2.launch.py`·`delivery_demo.launch.py`에 `robot` 인자(`delivery_bot`|`turtlebot4`, 기본 `delivery_bot`)를 추가했다. 기본 실행의 스폰·브리지·TF 값은 이전과 같다.
+- `models/turtlebot4/model.sdf`: TurtleBot 4 Standard 치수 모델(Create 3 바퀴 간격 0.233 m, 반지름 0.03575 m, 최고 0.306 m/s, RPLIDAR `rplidar_link` 높이 0.193 m, OAK-D `oakd_rgb_camera_frame` (-0.0596, 0, 0.2435)). 공식 패키지에 의존하지 않는다.
+- `config/turtlebot4_bridge.yaml`: Gazebo `/oakd/rgb/preview/{image,depth_image,camera_info}`, `/model/turtlebot4/tf`를 기존 ROS 토픽(`/camera/*`, `/tf`)으로 연결한다. 인식·QR·접근·미션 노드는 바꾸지 않았다. 위치는 depth 헤더의 `frame_id`(`oakd_rgb_camera_optical_frame`)와 TF로 계산하므로 카메라 기울기도 TF로 처리된다.
+- `hospital_bringup/config/nav2_turtlebot4.yaml`: `nav2_<controller>.yaml` 뒤에 덮어쓴다. `robot_radius` 0.18 m, AMCL 라이다 범위 0.164–12 m. 제어기 설정은 로봇 비교를 위해 공유한다(속도 한계 0.26 m/s·1.0 rad/s는 TurtleBot 4 한계 안).
+- 공식 설정과 다른 점(시뮬레이션 조정): OAK-D를 위로 0.25 rad 기울였다. 높이 0.24 m에서 수평이면 처방 QR(높이 1.0 m)·약 봉투 QR(0.85 m) 위쪽과 2.5 m 재확인 때 사람 머리가 화면 밖이다. 영상은 800x600·HFOV 1.047(공식 320x240·HFOV 1.25)로 QR 모듈당 처방 3.5 px, 봉투 4.3 px이다(`delivery_bot` 3.4, 4.4). 기존 기준 3 px에 HFOV 1.25·640x480은 2.4 px, HFOV 1.047·640x480은 2.9 px로 미달했다. 타워 상판은 기울인 카메라 시야를 가려서 넣지 않았다.
+
+**확인 (클라우드, ROS·Gazebo 없음)**
+
+- `hospital_sim` 테스트 32개 통과, 1개 건너뜀(기존). 새 `test_robots.py`: 프로필 ↔ SDF 센서 자세·프레임·영상 크기, 브리지 ROS 토픽 집합, `/tf` 원천, AMCL 범위, Nav2 반지름 ≥ 몸체. `test_layout.py`의 시야 검사를 카메라 기울기까지 넣은 핀홀 투영으로 바꾸고 로봇마다 실행한다(등록 QR·사람, 약 봉투 QR, 관찰 지점 좌석, 2.5 m 재확인 전신). TurtleBot 4 카메라를 수평으로 두거나 640x480으로 바꾸면 이 검사가 실패하는 것을 확인했다.
+- 세 launch 파일의 `robot` 처리(스폰 이름·SDF, 브리지 파일, 고정 TF, Nav2 덮어쓰기, `footprint_radius`, 잘못된 이름 오류)를 ROS 모듈 대역으로 실행해 확인했다. 실제 `ros2 launch`는 실행하지 않았다.
+
+**서버에서 확인할 것 (미검증)**
+
+```bash
+source /opt/ros/jazzy/setup.bash && cd ros2_ws && colcon build --packages-up-to hospital_bringup && source install/setup.bash && cd ..
+ros2 launch hospital_sim hospital.launch.py robot:=turtlebot4
+ros2 topic hz /camera/image                                   # 800x600 소프트웨어 렌더링 주기
+ros2 run tf2_ros tf2_echo base_link oakd_rgb_camera_optical_frame
+python3 scripts/sim/grab_frame.py data/runtime/tb4_frame         # 처방 QR·환자 A가 화면 안인지
+python3 scripts/sim/scan_peek.py                               # 라이다가 몸체를 찍지 않는지
+bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
+```
+
+- Gazebo에서 모델이 기울지 않고 서는지(`gz model -m turtlebot4 -p`), DiffDrive `max_linear_velocity`·`max_angular_velocity`가 Harmonic에서 적용되는지.
+- 800x600 카메라 + 라이다의 real-time factor와 `/camera/image` 주기. 느리면 `robots.yaml`·`model.sdf`의 영상 크기를 함께 바꾸고 `test_layout.py`의 QR 기준을 다시 본다.
+- 낮고 기울어진 시점에서 YOLO 사람 검출, 상·하의 영역 분리, QR 디코딩, 2.5 m 재확인 위치(`locate … ok`)가 `delivery_bot`처럼 나오는지. 외형 기준값은 `delivery_bot` 장면에서 정했다.
+- 좁은 곳 통과와 RPP/MPPI/DWB 동작은 작은 반지름으로 달라질 수 있다.
+- 공식 `ros-jazzy-turtlebot4-simulator` 설치 여부(이 브랜치는 필요 없음).
+

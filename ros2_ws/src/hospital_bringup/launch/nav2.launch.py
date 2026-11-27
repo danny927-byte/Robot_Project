@@ -9,6 +9,10 @@ layout:=<file in share/hospital_sim/config/> (default hospital_layout.yaml) pick
 (maps/<world_name>.yaml) and overrides the AMCL initial pose with its robot_spawn.
 An explicit map:= takes precedence over the layout's map.
 
+robot:=delivery_bot|turtlebot4 (default delivery_bot) adds that robot's nav2_overrides file from
+share/hospital_sim/config/robots.yaml (e.g. config/nav2_turtlebot4.yaml) after params:=,
+so footprint and laser ranges follow the robot while the controller block stays shared.
+
 A watchdog (scripts/nav2_bringup_watchdog.py) finishes a lifecycle bringup that got stuck
 (aborted or hung manager) by driving the nodes directly (watchdog:=false to disable).
 
@@ -34,6 +38,8 @@ def generate_launch_description():
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml",
                               description="layout file in share/hospital_sim/config/"),
+        DeclareLaunchArgument("robot", default_value="delivery_bot", choices=["delivery_bot", "turtlebot4"],
+                              description="robot profile in share/hospital_sim/config/robots.yaml"),
         DeclareLaunchArgument("map", default_value="", description="map yaml; empty = the layout's map"),
         DeclareLaunchArgument("watchdog", default_value="true"),
         OpaqueFunction(function=_launch_setup),
@@ -50,8 +56,16 @@ def _launch_setup(context):
     map_yaml = LaunchConfiguration("map").perform(context) or os.path.join(
         sim, "maps", f"{layout['world_name']}.yaml")
     sx, sy, syaw = layout["robot_spawn"]
-    params = LaunchConfiguration("params")
-    common = [params, {"use_sim_time": True}]
+    robot_name = LaunchConfiguration("robot").perform(context)
+    with open(os.path.join(sim, "config", "robots.yaml"), encoding="utf-8") as f:
+        robots = yaml.safe_load(f)
+    if robot_name not in robots:
+        raise RuntimeError(f"unknown robot '{robot_name}' (robots.yaml: {', '.join(robots)})")
+    overrides = robots[robot_name].get("nav2_overrides") or ""
+    params = [LaunchConfiguration("params")]
+    if overrides:
+        params.append(os.path.join(get_package_share_directory("hospital_bringup"), "config", overrides))
+    common = params + [{"use_sim_time": True}]
     initial_pose = {"initial_pose.x": float(sx), "initial_pose.y": float(sy), "initial_pose.z": 0.0,
                     "initial_pose.yaw": float(syaw)}
 

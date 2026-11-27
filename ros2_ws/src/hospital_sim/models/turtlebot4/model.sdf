@@ -1,0 +1,150 @@
+<?xml version="1.0" ?>
+<!--
+  turtlebot4: TurtleBot 4 Standard(Create 3 + RPLIDAR A1 + OAK-D Pro)의 치수·센서 위치를 옮긴 단순 모델.
+  robot:=turtlebot4 로 고른다 (config/robots.yaml). 공식 turtlebot4_simulator 패키지 없이 동작한다.
+
+  출처: turtlebot4_description (jazzy) standard/turtlebot4.urdf.xacro, sensors/oakd.urdf.xacro,
+        irobot_create_description create3.urdf.xacro.
+    바퀴 간격 0.233 m, 바퀴 반지름 0.03575 m, 몸체 반지름 약 0.17 m, 최고 속도 0.306 m/s
+    rplidar_link           base_link 기준 (-0.04, 0, 0.193)
+    oakd_rgb_camera_frame  base_link 기준 (-0.0596, 0, 0.2435)
+
+  공식 설정과 다른 점 (docs/08 "TurtleBot 4 로봇 옵션" 참고):
+    - OAK-D를 위로 0.25 rad(14.3°) 기울였다(rpy 0 -0.25 0). 높이 0.24 m에서 수평으로 보면 높이 1.0 m QR과
+      2.5 m 앞 사람의 머리가 화면 밖으로 나간다.
+    - RGB-D 영상은 800x600, HFOV 1.047, 10 Hz다(공식 시뮬레이터 320x240, HFOV 1.25, 30 Hz).
+      OAK-D RGB의 가운데를 자른 화면으로 보고, 처방 QR이 모듈당 3 px 이상(3.5 px)이 되도록 정했다.
+    - 라이다는 360 샘플·10 Hz, 방향은 base_link와 같다(공식 640 샘플·62 Hz, yaw +90°).
+    - 타워 기둥·상판·메시는 넣지 않았다. 상판은 위로 기울인 카메라 시야를 가린다.
+    - Create 3 노드(도킹, 범퍼, HMI)는 없다. /cmd_vel은 geometry_msgs/Twist다.
+
+  프레임 (gz_frame_id → ROS frame_id), 고정 변환은 launch가 config/robots.yaml 값으로 발행한다:
+    base_link(지면, 바퀴축 중심) ─ rplidar_link ─ oakd_rgb_camera_frame ─ oakd_rgb_camera_optical_frame
+  odom → base_link 는 DiffDrive가 /model/turtlebot4/tf 로 발행 → 브리지로 /tf.
+
+  Gazebo 토픽: /cmd_vel, /odom, /model/turtlebot4/tf, /scan,
+               /oakd/rgb/preview/{image,depth_image,camera_info}  → ROS /camera/* (config/turtlebot4_bridge.yaml)
+-->
+<sdf version="1.9">
+  <model name="turtlebot4">
+    <link name="base_link">
+      <pose>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.01 0 0.08 0 0 0</pose>
+        <mass>3.3</mass>
+        <inertia><ixx>0.025</ixx><iyy>0.025</iyy><izz>0.045</izz></inertia>
+      </inertial>
+      <collision name="body_col">
+        <pose>0 0 0.06 0 0 0</pose>
+        <geometry><cylinder><radius>0.17</radius><length>0.09</length></cylinder></geometry>
+      </collision>
+      <visual name="body_vis">
+        <pose>0 0 0.06 0 0 0</pose>
+        <geometry><cylinder><radius>0.17</radius><length>0.09</length></cylinder></geometry>
+        <material><ambient>0.85 0.85 0.85 1</ambient><diffuse>0.85 0.85 0.85 1</diffuse></material>
+      </visual>
+      <visual name="shell_vis">
+        <pose>0 0 0.11 0 0 0</pose>
+        <geometry><cylinder><radius>0.16</radius><length>0.01</length></cylinder></geometry>
+        <material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+      <visual name="rplidar_vis">
+        <pose>-0.04 0 0.175 0 0 0</pose>
+        <geometry><cylinder><radius>0.035</radius><length>0.04</length></cylinder></geometry>
+        <material><ambient>0.2 0.2 0.2 1</ambient><diffuse>0.2 0.2 0.2 1</diffuse></material>
+      </visual>
+      <visual name="camera_bracket_vis">
+        <pose>-0.075 0 0.17 0 0 0</pose>
+        <geometry><box><size>0.01 0.04 0.115</size></box></geometry>
+        <material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+      <visual name="oakd_vis">
+        <pose>-0.0706 0 0.2435 0 -0.25 0</pose>
+        <geometry><box><size>0.0225 0.097 0.03</size></box></geometry>
+        <material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse></material>
+      </visual>
+      <!-- Create 3는 앞 캐스터 하나지만, 바퀴축 바로 위 질량에서 뒤로 기우는 것을 막으려고 뒤에도 둔다
+           (delivery_bot과 같은 이유: 기울면 라이다가 바닥을 장애물로 찍는다). -->
+      <collision name="front_caster_col">
+        <pose>0.125 0 0.015 0 0 0</pose>
+        <geometry><sphere><radius>0.015</radius></sphere></geometry>
+        <surface><friction><ode><mu>0.0</mu><mu2>0.0</mu2></ode></friction></surface>
+      </collision>
+      <collision name="rear_caster_col">
+        <pose>-0.125 0 0.015 0 0 0</pose>
+        <geometry><sphere><radius>0.015</radius></sphere></geometry>
+        <surface><friction><ode><mu>0.0</mu><mu2>0.0</mu2></ode></friction></surface>
+      </collision>
+
+      <sensor name="rplidar" type="gpu_lidar">
+        <pose>-0.04 0 0.193 0 0 0</pose>
+        <topic>scan</topic>
+        <gz_frame_id>rplidar_link</gz_frame_id>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan><horizontal><samples>360</samples><resolution>1</resolution>
+            <min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal></scan>
+          <range><min>0.164</min><max>12.0</max><resolution>0.01</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.01</stddev></noise>
+        </lidar>
+      </sensor>
+
+      <sensor name="rgbd_camera" type="rgbd_camera">
+        <pose>-0.0596 0 0.2435 0 -0.25 0</pose>
+        <topic>oakd/rgb/preview</topic>
+        <gz_frame_id>oakd_rgb_camera_optical_frame</gz_frame_id>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <camera>
+          <horizontal_fov>1.047</horizontal_fov>
+          <image><width>800</width><height>600</height><format>R8G8B8</format></image>
+          <clip><near>0.1</near><far>10.0</far></clip>
+          <depth_camera><clip><near>0.1</near><far>10.0</far></clip></depth_camera>
+        </camera>
+      </sensor>
+    </link>
+
+    <link name="left_wheel">
+      <pose>0 0.1165 0.03575 -1.5708 0 0</pose>
+      <inertial><mass>0.2</mass><inertia><ixx>0.0001</ixx><iyy>0.0001</iyy><izz>0.0001</izz></inertia></inertial>
+      <collision name="c"><geometry><cylinder><radius>0.03575</radius><length>0.02</length></cylinder></geometry></collision>
+      <visual name="v"><geometry><cylinder><radius>0.03575</radius><length>0.02</length></cylinder></geometry>
+        <material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material></visual>
+    </link>
+    <link name="right_wheel">
+      <pose>0 -0.1165 0.03575 -1.5708 0 0</pose>
+      <inertial><mass>0.2</mass><inertia><ixx>0.0001</ixx><iyy>0.0001</iyy><izz>0.0001</izz></inertia></inertial>
+      <collision name="c"><geometry><cylinder><radius>0.03575</radius><length>0.02</length></cylinder></geometry></collision>
+      <visual name="v"><geometry><cylinder><radius>0.03575</radius><length>0.02</length></cylinder></geometry>
+        <material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material></visual>
+    </link>
+    <joint name="left_wheel_joint" type="revolute">
+      <parent>base_link</parent><child>left_wheel</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>
+    </joint>
+    <joint name="right_wheel_joint" type="revolute">
+      <parent>base_link</parent><child>right_wheel</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>
+    </joint>
+
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <wheel_separation>0.233</wheel_separation>
+      <wheel_radius>0.03575</wheel_radius>
+      <max_linear_velocity>0.306</max_linear_velocity>
+      <max_angular_velocity>1.9</max_angular_velocity>
+      <max_linear_acceleration>1.0</max_linear_acceleration>
+      <max_angular_acceleration>2.0</max_angular_acceleration>
+      <topic>cmd_vel</topic>
+      <odom_topic>odom</odom_topic>
+      <tf_topic>/model/turtlebot4/tf</tf_topic>
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_link</child_frame_id>
+      <odom_publish_frequency>30</odom_publish_frequency>
+    </plugin>
+  </model>
+</sdf>
