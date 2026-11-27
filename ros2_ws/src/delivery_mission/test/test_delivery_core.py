@@ -282,6 +282,18 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(m.state, M.FAILED)
         self.assertIn("CancelPreparation", kinds(cmds))
 
+    def test_nav_retry_waits_before_resending(self):
+        # An immediate resend hit the same busy controller_server and failed in 50 ms (docs/08 2026-11-24).
+        m = self.m
+        m.start(); m.on_prescription("D1")
+        first = nav(m.on_appearance(True))
+        self.assertEqual(first.delay_s, 0.0)
+        retry = nav(m.on_nav_result(first.tag, False, "status=6"))
+        self.assertEqual(retry.delay_s, m.config.nav_retry_delay_s)
+        self.assertGreater(retry.delay_s, 0.0)
+        with self.assertRaises(ValueError):
+            M.MissionConfig(nav_retry_delay_s=-1.0).validate()
+
     def test_bag_mismatch_fails_without_retry(self):
         m = self.m
         m.start(); m.on_prescription("D1")
