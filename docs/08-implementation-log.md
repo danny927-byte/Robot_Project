@@ -1107,3 +1107,39 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 
 - `mppi`·`coverage_cost` 시나리오는 이번에 하네스로 돌리지 않았다(launch 인자만 다르고 같은 경로).
 - 로그 문구가 바뀌면 파서가 조용히 빈 값을 낼 수 있다(`state=unknown`·notes로 드러나게 했지만 필드별 검사는 없음).
+
+## 하네스 반복 측정과 QR 재판독 대기 — 2026-11-30
+
+**측정 조건**: 서버 Gazebo, `scripts/sim/demo_harness.py`(실행마다 새 `data_dir`, 격리 도메인, 한 번에 1회). 기본·MPPI·coverage_cost는 `main` e7e01fb(PR #46까지) 빌드, 늦은 Nav2·검증 실행은 이 브랜치(origin/main d8d79c0 + 아래 수정) 빌드. 절전 방지 `systemd-inhibit`(설정 변경 없음). 결과 원본은 Git 제외 `results/demo/` 아래 각 폴더의 `runs.csv`·`summary.md`.
+
+| 시나리오 | 결과 | 미션 (실제 s) | 출발점 복귀 | Nav2 시작 문제 | 관찰 지점 |
+|---|---|---|---|---|---|
+| `normal` (RPP, fixed) × 10 | 10/10 `done` | 130.3–133.9 (중앙 131.8) | 10/10, 36.8–37.2 s, 0.065–0.147 m | 응답 유실 0, 감시 노드 0 | obs_1→obs_2 (10) |
+| `mppi` × 3 | 3/3 `done` | 133.2, 133.6, 157.6 | 3/3, 36.9–37.8 s, 0.049–0.094 m | 0 | obs_1→obs_2 (2), +obs_2 재방문 (1) |
+| `coverage_cost` × 3 | 3/3 `done` | 117.2–121.3 | 3/3, 36.3–36.7 s, 0.105–0.112 m | 0 | obs_3 (3) |
+| `late_nav2_nosettle` × 3 | 3/3 `done` | 144.7–148.0 | 3/3, 36.8–36.9 s | 주입, "Initial robot pose is not available" 3/3 | obs_1→obs_2 (3) |
+| `normal` × 1 (이 브랜치) | `done` | 131.6 | 37.0 s | 0 | obs_1→obs_2 |
+
+- 외형 점수: 첫 HOLD 최고 0.184–0.202, MATCH 0.882–0.899. "Failed to make progress"는 MPPI 1회뿐(아래).
+- 이번 10회는 Nav2 change_state 응답 유실이 0회였다(2026-11-23 10회에서는 3회, 그때 서버 부하 load average 10 안팎). 유실이 없으니 PR #34 대기 수정의 실전 개입은 이번에도 관찰하지 못했다.
+- coverage_cost는 obs_3 한 곳에서 찾아 fixed보다 약 14 s 짧다(2026-11-22 비교와 같은 경향).
+- MPPI 3회차(157.6 s): 2.5 m 재확인에서 `locate …: no_position reason=tf_unavailable:Lookup would require extrapolation into the future`(영상 시각이 TF보다 앞섬)로 위치를 못 얻어 obs_2로 돌아갔다(설계대로). 되돌아가는 주행에서 "Failed to make progress" 1회 뒤 회복해 15 s 만에 도착, 재접근해 인계. PR #44가 다룬 원인(`rgb_depth_not_synchronized`)과 다른 경우다.
+
+**늦게 켜진 Nav2의 남은 구멍 확인 (`late_nav2_nosettle`)**
+
+- 2026-11-23 수정(PR #34)은 미션이 Nav2를 기다리는 동안 비활성 상태를 봤을 때만 3 s 기다린다. 감시 노드가 Nav2를 켠 직후 미션이 시작되면 이 대기가 없다.
+- 이 경우를 만들려고 `delivery_demo.launch.py`에 `nav2_settle_s` 인자(기본 3.0)를 추가하고, 하네스에 대기를 끈 시나리오 `late_nav2_nosettle`을 넣었다.
+- 결과: 3회 모두 첫 목표가 `bt_navigator` activate 0.37 s 뒤 "Initial robot pose is not available"로 중단됐고(재현 3/3), 미션의 주행 재시도(`nav_retry_delay_s` 2 s, 2026-11-24 추가)가 "nav#2 … after 2.0 s"로 다시 보내 3회 모두 배송을 마쳤다.
+- 결론: 미션 코드 추가 수정은 필요 없다. 3 s 대기가 첫 중단을 피하고, 대기가 없는 경우는 2 s 재시도가 막는다.
+
+**QR 재판독 대기 (`delivery_mission/core/mission.py`)**
+
+- 처방·봉투 QR을 읽지 못하면 `scan_retry_s`(기본 1.0 s) 뒤 다시 읽는다. 지금까지는 `max_scan_attempts` 3회가 0.2 s 안에 같은 프레임을 읽어, 도착 직후 회전 중 프레임(2026-11-23 MPPI 약국)이면 재시도가 의미 없었다. 카메라 준비 전 대기(`sensor_retry_s`)와 봉투 불일치(재시도 없음)는 그대로다.
+- 단위 테스트 1개 추가(첫 판독은 대기 없음, 재판독은 `scan_retry_s` 뒤, 3회 실패 시 `bag_unreadable`, 음수 거부). 수정 전 코드에서는 실패함을 확인했다.
+- 확인: `colcon test --packages-select delivery_mission` 40 tests 0 failures, `pytest scripts/sim` 9 passed, Gazebo `normal` 1회 `done`(봉투 첫 판독 성공).
+
+**미확인**
+
+- QR 재판독 대기가 실제 판독 실패를 살리는 장면은 Gazebo에서 보지 못했다(이번 실행은 모두 첫 판독 성공, 판독 실패 주입 없음).
+- MPPI 재확인의 `tf_unavailable`(영상 시각이 TF보다 앞섬) 빈도와, 재확인에서 짧게 기다려 다시 위치를 구하는 보완.
+- MPPI 배송은 3회뿐이다(RPP 10회와 횟수가 다름).
