@@ -12,6 +12,11 @@ Publishes  /perception/debug_image (boxes + scores, original header kept)
   (core.matching). Only a MATCH gets a position: depth window -> optical
   point -> TF to ``target_frame`` at the image stamp. Any failure returns an
   invalid observation (no fake origin).
+* Registration stores only a whole standing person: the box's bottom and top
+  edges are put at the person's depth and TF'd to ``target_frame`` (floor z=0).
+  A box that starts above ``max_feet_height_m`` or spans less than
+  ``min_body_height_m`` (e.g. an upper-body box over a desk) is refused as
+  ``partial_body:...`` so the mission observes again (any robot/camera height).
 """
 import math
 import os
@@ -32,13 +37,15 @@ from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import Buffer, TransformException, TransformListener
 import tf2_geometry_msgs  # noqa: F401  (registers PointStamped transforms)
 
+from delivery_interfaces.msg import TargetObservation
 from delivery_interfaces.srv import FindTarget, RegisterAppearance
 from patient_perception.core import (
     Candidate, extract_appearance, load_appearance, load_config, match_candidates, save_appearance,
 )
 from patient_perception.core.detector import OnnxPersonDetector
 from target_navigation.core.depth import (
-    DepthSettings, Intrinsics, depth_to_meters, estimate_person_point, newest_synced_pair, stamps_close,
+    DepthSettings, Intrinsics, body_extent, depth_to_meters, estimate_person_point, full_body_reason,
+    newest_synced_pair, stamps_close,
 )
 
 
@@ -57,6 +64,9 @@ class AppearanceNode(Node):
         p("max_rgb_depth_dt_s", 0.05)
         p("tf_timeout_s", 0.3)
         p("require_all_parts_at_registration", True)
+        p("require_full_body_at_registration", True)
+        p("max_feet_height_m", 0.3)       # box bottom above this = legs not in the box
+        p("min_body_height_m", 1.2)       # standing patient models are about 1.7 m
 
         self.feature_cfg, self.match_cfg = load_config(self.get_parameter("feature_config").value)
         self.bridge = CvBridge()
@@ -142,7 +152,7 @@ class AppearanceNode(Node):
         if self.detector is None:
             res.reason = "no_detector"
             return res
-        msg, why = self._fresh_rgb()
+        msg, depth_msg, why = self._synced_rgb()  # same-frame depth for the full-body check
         if msg is None:
             res.reason = why
             return res
@@ -159,6 +169,13 @@ class AppearanceNode(Node):
         if not app.valid or (need_all and len(app.valid_parts()) < 2):
             res.reason = "invalid_appearance:" + ",".join(f"{k}={v.reason}" for k, v in app.parts.items())
             return res
+        if self.get_parameter("require_full_body_at_registration").value:
+            body = self._full_body(msg, dets[0].bbox, depth_msg)
+            box = ",".join(str(int(v)) for v in dets[0].bbox)
+            if body != "ok":
+                self.get_logger().warn(f"register {req.delivery_id}: {body} bbox=[{box}] score={dets[0].score:.2f}")
+                res.reason = body
+                return res
         folder = Path(self.get_parameter("reference_dir").value) / req.delivery_id
         path = save_appearance(app, folder / "appearance.json")
         cv2.imwrite(str(folder / "reference.png"), image)
@@ -167,6 +184,32 @@ class AppearanceNode(Node):
         res.appearance_path, res.feature_version = str(path), app.config_version
         self.get_logger().info(f"registered {req.delivery_id}: parts={app.valid_parts()} -> {path}")
         return res
+
+    def _full_body(self, rgb_msg, bbox, depth_msg=None):
+        """``ok`` if the box spans a standing person from the floor, else the reason (see module doc)."""
+        depth_msg = self.depth if depth_msg is None else depth_msg
+        obs = TargetObservation()
+        self._locate(rgb_msg, bbox, obs, depth_msg)
+        if not obs.valid:
+            return f"body_check_unavailable:{obs.reason}"
+        try:
+            tf = self.tf_buffer.lookup_transform(self.get_parameter("target_frame").value, depth_msg.header.frame_id,
+                                                 Time.from_msg(depth_msg.header.stamp),
+                                                 timeout=Duration(seconds=self.get_parameter("tf_timeout_s").value))
+        except TransformException as exc:
+            return f"body_check_unavailable:tf_unavailable:{exc}"
+        t, q = tf.transform.translation, tf.transform.rotation
+        x, y, z, w = q.x, q.y, q.z, q.w
+        rot = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+               [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+               [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+        k = Intrinsics.from_k(self.info.width, self.info.height, self.info.k)
+        extent = body_extent(bbox, k, (obs.position.x, obs.position.y, obs.position.z), (t.x, t.y, t.z), rot)
+        reason = full_body_reason(extent, self.get_parameter("max_feet_height_m").value,
+                                  self.get_parameter("min_body_height_m").value)
+        if extent.valid:
+            self.get_logger().info(f"register body: feet={extent.bottom_z:.2f}m top={extent.top_z:.2f}m -> {reason}")
+        return reason
 
     def _find(self, req, res):
         res.decision, res.observation.valid = "hold", False

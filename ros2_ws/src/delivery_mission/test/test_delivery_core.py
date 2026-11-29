@@ -77,6 +77,21 @@ class QrTests(unittest.TestCase):
         cv2.rectangle(frame, (10, 10), (120, 300), (0, 0, 255), -1)
         self.assertEqual(decode_qr(frame), [BAG_OK])
 
+    def test_crop_fallback_when_full_frame_decode_fails(self):
+        # Server lobby frame (TurtleBot 4): detect() finds the code, full-frame decode returns nothing.
+        from unittest import mock
+        from delivery_mission.core import qr as Q
+        frame = np.full((600, 800), 190, np.uint8)
+        code = encode_qr(RX_TEXT, module_px=4)
+        h, w = code.shape
+        frame[60:60 + h, 450:450 + w] = code
+        real = Q._decode_gray
+
+        def full_frame_fails(gray):
+            return [] if gray.shape[0] >= 600 else real(gray)
+        with mock.patch.object(Q, "_decode_gray", side_effect=full_frame_fails):
+            self.assertEqual(decode_qr(frame), [RX_TEXT])
+
     def test_no_qr_and_bad_input(self):
         self.assertEqual(decode_qr(np.zeros((100, 100, 3), np.uint8)), [])
         self.assertEqual(decode_qr(np.zeros((0, 0), np.uint8)), [])
@@ -336,6 +351,18 @@ class MissionTests(unittest.TestCase):
         cmds = m.on_appearance(False, "stale_image:2.10s")    # fresh wait budget per step
         self.assertEqual((kinds(cmds), cmds[0].delay_s), (["RegisterAppearance"], 1.0))
         self.assertEqual(m.state, M.REGISTER_APPEARANCE)
+
+    def test_partial_body_registration_observes_again(self):
+        m = M.DeliveryMission(M.MissionConfig(max_register_attempts=2, sensor_retry_s=1.0, sensor_wait_s=2.0))
+        m.start()
+        m.on_prescription("D1")
+        cmds = m.on_appearance(False, "body_check_unavailable:rgb_depth_not_synchronized")  # depth not ready: wait
+        self.assertEqual((kinds(cmds), cmds[0].delay_s), (["RegisterAppearance"], 1.0))
+        cmds = m.on_appearance(False, "partial_body:feet=0.85m,height=0.80m")                # upper body only: retry
+        self.assertEqual((kinds(cmds), cmds[0].delay_s), (["RegisterAppearance"], 0.0))
+        m.on_appearance(False, "partial_body:feet=0.85m,height=0.80m")
+        self.assertEqual((m.state, m.reason),
+                         (M.FAILED, "appearance_registration_failed:partial_body:feet=0.85m,height=0.80m"))
 
     def test_camera_wait_is_bounded(self):
         m = M.DeliveryMission(M.MissionConfig(max_scan_attempts=1, sensor_retry_s=1.0, sensor_wait_s=2.0))

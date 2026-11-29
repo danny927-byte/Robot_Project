@@ -1,4 +1,4 @@
-# ros_gz_bridge for hospital_small + delivery_bot
+# ros_gz_bridge for delivery_bot (robot:=delivery_bot, default). Any layout: topics do not depend on the world.
 - ros_topic_name: /clock
   gz_topic_name: /clock
   ros_type_name: rosgraph_msgs/msg/Clock

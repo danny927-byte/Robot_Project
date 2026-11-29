@@ -9,8 +9,8 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from target_navigation.core import (  # noqa: E402
-    ApproachSettings, Grid, Intrinsics, back_project, candidate_goals, choose_goal,
-    depth_to_meters, estimate_person_point, is_fresh, newest_synced_pair, stamps_close,
+    ApproachSettings, Grid, Intrinsics, back_project, body_extent, candidate_goals, choose_goal,
+    depth_to_meters, estimate_person_point, full_body_reason, is_fresh, newest_synced_pair, stamps_close,
 )
 
 # 640x480, HFOV 1.047 (as in hospital_sim): fx = 320 / tan(0.5235)
@@ -24,6 +24,61 @@ def scene(person_z=2.0, background=6.0, box=(280, 140, 360, 420)):
     # person silhouette narrower than its box: background shows at the box sides
     depth[y1:y2, x1 + 15:x2 - 15] = person_z
     return depth
+
+
+def optical_to_floor(pitch):
+    """Optical-frame rotation for a camera facing +x with ROS pitch (negative = looking up)."""
+    fwd = np.array([math.cos(pitch), 0.0, -math.sin(pitch)])
+    up = np.array([math.sin(pitch), 0.0, math.cos(pitch)])
+    left = np.array([0.0, 1.0, 0.0])
+    return np.column_stack([-left, -up, fwd])
+
+
+def pixel_of(point, cam, rot, k):
+    p = rot.T @ (np.asarray(point, float) - np.asarray(cam, float))
+    return k.fx * p[0] / p[2] + k.cx, k.fy * p[1] / p[2] + k.cy
+
+
+class BodyExtentTests(unittest.TestCase):
+    """Box edges -> floor heights for both robot cameras (delivery_bot, turtlebot4)."""
+    CAMERAS = {"delivery_bot": (1.00, 0.0, K),
+               "turtlebot4": (0.2435, -0.25, Intrinsics.from_k(800, 600, [FX * 1.25, 0, 399.5, 0, FX * 1.25, 299.5,
+                                                                         0, 0, 1]))}
+
+    def box(self, cam, rot, k, d, bottom, top):
+        u1, v2 = pixel_of((d, -0.2, bottom), cam, rot, k)
+        u2, v1 = pixel_of((d, 0.2, top), cam, rot, k)
+        return (min(u1, u2), v1, max(u1, u2), v2)
+
+    def test_whole_person_and_upper_body(self):
+        for name, (h, pitch, k) in self.CAMERAS.items():
+            cam, rot = (0.0, 0.0, h), optical_to_floor(pitch)
+            for d in (2.5, 3.0):
+                with self.subTest(robot=name, d=d):
+                    whole = body_extent(self.box(cam, rot, k, d, 0.0, 1.7), k, (d, 0, 1.0), cam, rot)
+                    self.assertTrue(whole.valid)
+                    self.assertAlmostEqual(whole.bottom_z, 0.0, places=2)
+                    self.assertAlmostEqual(whole.top_z, 1.7, places=2)
+                    self.assertEqual(full_body_reason(whole), "ok")
+                    upper = body_extent(self.box(cam, rot, k, d, 0.85, 1.7), k, (d, 0, 1.2), cam, rot)
+                    self.assertTrue(full_body_reason(upper).startswith("partial_body:feet=0.85m"))
+
+    def test_camera_yaw_does_not_matter(self):
+        h, pitch, k = self.CAMERAS["turtlebot4"]
+        yaw = 1.2
+        rz = np.array([[math.cos(yaw), -math.sin(yaw), 0], [math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]])
+        cam, rot = np.array([3.0, -1.0, h]), rz @ optical_to_floor(pitch)
+        box = self.box((0, 0, h), optical_to_floor(pitch), k, 2.5, 0.0, 1.7)
+        person = cam + rz @ np.array([2.5, 0.0, 1.0 - h])
+        ext = body_extent(box, k, person, cam, rot)
+        self.assertAlmostEqual(ext.bottom_z, 0.0, places=2)
+        self.assertAlmostEqual(ext.top_z, 1.7, places=2)
+
+    def test_degenerate(self):
+        rot = optical_to_floor(0.0)
+        self.assertFalse(body_extent((300, 100, 340, 400), K, (0, 0, 1), (0, 0, 1), rot).valid)
+        self.assertTrue(full_body_reason(body_extent((300, 100, 340, 400), K, (0, 0, 1), (0, 0, 1), rot))
+                        .startswith("body_check_unavailable"))
 
 
 class DepthTests(unittest.TestCase):

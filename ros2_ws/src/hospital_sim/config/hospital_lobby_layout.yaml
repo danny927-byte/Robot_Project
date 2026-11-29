@@ -26,7 +26,10 @@ furniture:
   waiting_chair_2: [5.19, 11.27, 5.81, 11.9, 0.83]
 people:
   patient_a:
-    pose: [4.0, 3.2, 3.1416]
+    # Reception spot: at (4.0, 3.2) the TurtleBot 4 camera (0.24 m, tilted up) sees the legs against the
+    # reception desk and yolo26n boxes only the upper body (0.71; full body 0.12) -> partial_body.
+    # (3.7, 3.7) and +-0.1 m around it give a full-body box for both robots (server frames 2026-11-30, docs/08).
+    pose: [3.7, 3.7, 3.1416]
     upper: [0.1, 0.65, 0.15]
     lower: [0.1, 0.65, 0.15]
     seat: [5.5, 11.0, -1.5708]
