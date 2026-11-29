@@ -138,6 +138,10 @@ class MissionConfig:
     # server to acknowledge goal request for follow_path") and failed again in 50 ms (docs/08 2026-11-24).
     nav_retry_delay_s: float = 2.0
     max_scan_attempts: int = 3            # prescription / bag QR reads
+    # Wait between unreadable QR reads so the next read sees a new camera frame: the three bag reads
+    # used to run within 0.2 s on the same frame, while the robot was still turning at arrival
+    # (docs/08 2026-11-23, MPPI at the pharmacy).
+    scan_retry_s: float = 1.0
     max_register_attempts: int = 3
     max_approach_attempts: int = 2
     # Camera 1.0 m high, VFOV 46.8 deg: a 1.7 m person is fully visible from ~2.3 m; at 1.0 m only
@@ -165,7 +169,7 @@ class MissionConfig:
                      "max_register_attempts", "max_approach_attempts"):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be >= 1")
-        if (self.max_nav_retries < 0 or self.nav_retry_delay_s < 0
+        if (self.max_nav_retries < 0 or self.nav_retry_delay_s < 0 or self.scan_retry_s < 0
                 or self.prep_timeout_s <= 0 or self.prep_poll_s <= 0):
             raise ValueError("bad retry/timeout values")
 
@@ -292,7 +296,7 @@ class DeliveryMission:
             self._c.scan += 1
             if self._c.scan >= self.config.max_scan_attempts:
                 return self._go(FAILED, f"prescription_unreadable:{reason}")
-            return [ScanPrescription()]
+            return [ScanPrescription(delay_s=self.config.scan_retry_s)]
         self.delivery_id = delivery_id
         self._c.sensor_wait = 0
         cmds = self._go(REGISTER_APPEARANCE)
@@ -383,7 +387,7 @@ class DeliveryMission:
         self._c.bag += 1
         if self._c.bag >= self.config.max_scan_attempts:
             return self._fail(f"bag_unreadable:{reason}")
-        return [ScanBag(self.delivery_id)]  # type: ignore[arg-type]
+        return [ScanBag(self.delivery_id, delay_s=self.config.scan_retry_s)]  # type: ignore[arg-type]
 
     def on_find_result(self, decision: str, observation: Any = None, reason: str = "") -> List[Any]:
         """``decision`` is MATCH or HOLD from appearance matching. ``observation``

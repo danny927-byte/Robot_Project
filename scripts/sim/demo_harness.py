@@ -57,6 +57,12 @@ SCENARIOS: Dict[str, Scenario] = {
         " → 미션이 nav2_settle_s만큼 기다린 뒤 배송 완료",
         env={"PRE_START_HOOK": f"{INJECT} reset",
              "POST_START_HOOK": f"sleep 8 && {INJECT} direct-up"}),
+    "late_nav2_nosettle": Scenario(
+        "late_nav2와 같은 주입에서 미션의 대기(nav2_settle_s)를 끔 → 막 켜진 bt_navigator가 첫 목표를"
+        " 'Initial robot pose is not available'로 중단해도 주행 재시도(nav_retry_delay_s 2 s)로 배송 완료",
+        ("nav2_settle_s:=0.0",),
+        env={"PRE_START_HOOK": f"{INJECT} reset",
+             "POST_START_HOOK": f"sleep 8 && {INJECT} direct-up"}),
 }
 
 

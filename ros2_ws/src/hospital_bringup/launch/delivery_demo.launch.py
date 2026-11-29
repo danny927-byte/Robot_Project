@@ -12,6 +12,9 @@ Failure-path demo: prep_time_s:= (virtual pharmacy, default 20) and prep_timeout
 (mission wait at the counter, default 120). E.g. prep_time_s:=600 prep_timeout_s:=30
 ends the mission as failed (preparation_timeout) and returns home.
 
+nav2_settle_s:= (default 3.0) is the mission's wait after it saw Nav2 come up late; 0 turns the
+wait off (failure-injection tests, scripts/sim/demo_harness.py late_nav2_nosettle).
+
 Select the robot with robot:=delivery_bot|turtlebot4 (default delivery_bot, share/hospital_sim/
 config/robots.yaml): model, bridge, sensor TFs, Nav2 footprint overrides and the approach
 footprint follow it. Topic names stay the same, so the other nodes do not change.
@@ -65,6 +68,7 @@ def generate_launch_description():
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
         DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
+        DeclareLaunchArgument("nav2_settle_s", default_value="3.0"),
         DeclareLaunchArgument("nav2_params", default_value=[
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
 
@@ -93,6 +97,8 @@ def generate_launch_description():
         Node(package="delivery_mission", executable="mission_node", name="delivery_mission", output="screen",
              parameters=[sim_time, {"layout_file": layout,
                                     "search_strategy": LaunchConfiguration("search_strategy"),
+                                    "nav2_settle_s": ParameterValue(LaunchConfiguration("nav2_settle_s"),
+                                                                    value_type=float),
                                     "prep_timeout_s": ParameterValue(LaunchConfiguration("prep_timeout_s"),
                                                                      value_type=float),
                                     "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"])}]),

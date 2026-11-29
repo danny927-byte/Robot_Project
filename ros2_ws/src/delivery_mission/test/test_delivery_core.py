@@ -318,6 +318,25 @@ class MissionTests(unittest.TestCase):
         m.on_bag(False, "package_mismatch")
         self.assertEqual((m.state, m.reason), (M.FAILED, "bag_mismatch:package_mismatch"))
 
+    def test_unreadable_qr_retries_wait_for_a_new_frame(self):
+        # Retries used to read the same frame within 0.2 s (docs/08 2026-11-23).
+        m = M.DeliveryMission(M.MissionConfig(max_scan_attempts=3, scan_retry_s=1.5))
+        cmds = m.start()
+        self.assertEqual(cmds[-1].delay_s, 0.0)                       # first read: no wait
+        retry = m.on_prescription(None, "no_qr")
+        self.assertEqual((kinds(retry), retry[0].delay_s), (["ScanPrescription"], 1.5))
+        m.on_prescription("D1")
+        m.on_nav_result(nav(m.on_appearance(True)).tag, True)
+        first = m.on_preparation_status("ready", 0)
+        self.assertEqual((kinds(first), first[-1].delay_s), (["ScanBag"], 0.0))
+        retry = m.on_bag(False, "unreadable:no_qr")
+        self.assertEqual((kinds(retry), retry[0].delay_s), (["ScanBag"], 1.5))
+        m.on_bag(False, "unreadable:no_qr")
+        m.on_bag(False, "unreadable:no_qr")
+        self.assertEqual((m.state, m.reason), (M.FAILED, "bag_unreadable:unreadable:no_qr"))
+        with self.assertRaises(ValueError):
+            M.MissionConfig(scan_retry_s=-1.0).validate()
+
     def test_preparation_timeout(self):
         m = self.m
         m.start(); m.on_prescription("D1")
