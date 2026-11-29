@@ -787,7 +787,7 @@ PY
 **미확인**
 
 - 회전한 접수대 메시 방향, 행인 모델 표시(headless 실행이라 화면을 보지 않았다).
-- 재확인 `no_position`의 원인(깊이 무효/TF/정지 자세) 구분. 확인하려면 재확인 순간의 로봇 자세와 `target_navigation`의 실패 이유를 로그에 남겨야 한다. 로비 월드에서 18회 중 5회 나와 재현은 쉽다.
+- 재확인 `no_position`의 원인(깊이 무효/TF/정지 자세) 구분. 확인하려면 재확인 순간의 로봇 자세와 `target_navigation`의 실패 이유를 로그에 남겨야 한다. 로비 월드에서 18회 중 5회 나와 재현은 쉽다. → 원인(RGB·깊이 프레임 불일치, TF 수신 막힘)과 수정은 아래 2026-11-27~28 기록.
 - 행인 근처 회피(경로가 행인 옆을 지났는지 확인하지 않았다). 정지 인물 위치가 고정이라 모든 회차가 같은 장면이다.
 - 수정한 스크립트의 신호(INT·TERM) 정리 경로는 다시 시험하지 않았다.
 
@@ -932,3 +932,45 @@ locate …: ok pos=(5.40,10.79) depth=2.44m samples=4356 bbox=[160,71,276,474] c
 
 - 이번 회차는 `no_position`이 나오지 않아 실패 쪽 로그(`locate … no_position reason=…`)와 `after=verify_failed:…` 상태 이유는 서버에서 아직 보지 못했다(단위 테스트로만 확인). 원인 구분은 이 로그로 다음 반복 실행에서 한다.
 - 대상 위치 추정은 두 관측에서 3 cm 안으로 같았다. 재확인 때 카메라 방향은 -0.44 rad였고 사람이 화면 왼쪽(bbox x 160–276)에 있었다.
+
+## 재확인 `no_position` 원인과 수정, 첫 주행 목표 수락 시간 초과 — 2026-11-27~28
+
+브랜치 `fix/verify-no-position`(`main` 0d192d6 기반, #40 원인 로그 포함). 로비 월드, `run_delivery_demo.sh layout:=hospital_lobby_layout.yaml controller:=…`, 실행마다 새 `data_dir`·격리 값, 남은 프로세스 0. 원시 출력은 Git 제외 경로 `data/runtime/nopos_probe/`.
+
+**원인 1: 최신 RGB와 최신 깊이가 다른 프레임 (`rgb_depth_not_synchronized`)**
+
+- #40 로그로 처음 잡힌 원인(2026-11-24 RPP, obs_2 관찰): `locate …: no_position reason=rgb_depth_not_synchronized samples=0`. 1 s 뒤 같은 지점 재관찰에서 위치를 얻었다. 재확인은 관찰이 1번뿐이라 같은 일이 나면 바로 재탐색한다.
+- 측정: 배송 1회 동안 `/camera/image`·`/camera/depth_image`의 각 최신 메시지 시각을 0.137 s마다 비교(`appearance_node`와 같은 방식). 표본 1096개 중 231개(21.1 %)에서 차이가 0.05 s(`max_rgb_depth_dt_s`)를 넘었다. 차이 분포: 0.0 s 865, ±0.1 s 203, ±0.2 s 22, 0.3–0.4 s 6. RGB가 새것 125, 깊이가 새것 106. 한 프레임의 두 영상 중 깊이가 늘 먼저 왔다(1223프레임). RGB-D 센서(`rgbd_camera`, 10 Hz)는 두 영상에 같은 시각을 붙이지만 토픽이 따로라, 각 토픽의 최신 메시지를 짝지으면 다른 프레임이 섞인다. 재확인 실패율(로비 월드 18회 중 5회, 약 28 %)과 비슷하다.
+- 수정(`patient_perception/appearance_node.py`, `target_navigation/core/depth.py`): 최근 RGB·깊이를 8프레임씩 보관하고, `find`에서 시각 차가 0.05 s 안인 짝이 있는 가장 새 RGB 프레임으로 검출과 위치 계산을 한다(`newest_synced_pair`, ROS 무관 단위 테스트). 짝이 없으면 예전처럼 최신 RGB와 최신 깊이를 쓰고 거부 이유를 남긴다. `locate` 로그에 `pair=synced|latest`.
+
+**원인 2: 서비스 콜백 안의 TF 대기가 TF를 받지 못함 (`tf_unavailable`)**
+
+- 원인 1 수정 뒤 10회 중 1회(MPPI) 재확인에서 `no_position:tf_unavailable: Lookup would require extrapolation into the future. Requested time 207.300 but the latest data is at time 207.298`. 영상보다 최신 TF가 2 ms 늦었고, `tf_timeout_s` 0.3 s를 기다린 뒤 실패했다(`find` → `locate` 308 ms, 다른 위치 계산은 1–3 ms).
+- `TransformListener`의 기본값 `spin_thread=False`에서는 TF 구독을 노드의 실행기가 처리한다. `_locate`는 `find` 서비스 콜백 안에서 기다리므로 그동안 실행기가 막혀 새 TF가 들어오지 않는다. rclpy `Buffer` 소스와 [Robotics StackExchange 398316](https://answers.ros.org/question/398316/)도 콜백 안 블로킹 조회가 TF 수신을 막는다고 적고 있다.
+- 수정: `TransformListener(self.tf_buffer, self, spin_thread=True)`. `approach_planner_node`는 기다리지 않고 최신 TF(`Time()`)만 조회해 바꾸지 않았다.
+
+**원인 3(별건): 첫 주행 목표 수락 시간 초과로 배송 실패**
+
+- 2026-11-24 RPP 1회: 약국 주행 시작 1 s 뒤 `Timed out while waiting for action server to acknowledge goal request for follow_path` → `Goal failed`. 같은 시각 `controller_server` 루프 3.98 Hz(목표 10 Hz). 미션이 곧바로 다시 보낸 목표도 50 ms 만에 같은 이유로 실패해 `failed nav_failed:pharmacy:status=6`(이후 복귀는 성공).
+- Jazzy `BtActionNode`는 틱마다 최대 `bt_loop_duration`/2(5 ms)만 기다리고, 합계가 `default_server_timeout`(20 ms, Nav2 기본값)을 넘으면 실패한다(`/opt/ros/jazzy/include/nav2_behavior_tree/bt_action_node.hpp`). 참고: [navigation2 #4278](https://github.com/ros-navigation/navigation2/issues/4278)(같은 경고, 100 ms에서도 간헐 발생 보고), [navigation2 PR #2320](https://github.com/ros-navigation/navigation2/pull/2320)(이 값을 매개변수로 노출), [BT Navigator 설정 문서](https://docs.nav2.org/configuration/packages/configuring-bt-navigator.html).
+- 수정: `default_server_timeout` 20 → 100 ms(rpp·mppi·dwb). 미션의 주행 재시도는 2 s 뒤에 보낸다(`MissionConfig.nav_retry_delay_s`, `Navigate.delay_s`, `mission_node`가 벽시계로 기다리고 그 사이 새 목표가 오면 버림, 단위 테스트 1개).
+
+**확인**
+
+| 단계 | 회차 | 배송 | 복귀 | 위치 계산 | `no_position` | 재확인 재탐색 |
+|---|---|---|---|---|---|---|
+| 수정 전(로비 월드 누적) | 18 | 18/18 | — | — | — | 5 (RPP 4/10, MPPI 1/8) |
+| 원인 1 수정 | 10 (RPP 5, MPPI 5) | 10/10 | 10/10 | 20회 모두 `pair=synced` | 1 (`tf_unavailable`) | 1 (MPPI) |
+| 원인 1·2 수정 | 6 (RPP 3, MPPI 3) | 6/6 | 6/6 | 12회 모두 `pair=synced`, 1–2 ms | 0 | 0 |
+
+- 16회 모두 "목표 수락 시간 초과" 0회, 주행 재시도 0회. 재탐색 없는 15회의 처방 QR → 인계 175.8–183.5 s(평균 177.6 s), 복귀 52.2–53.3 s, AMCL 기준 출발점까지 0.048–0.157 m.
+- 원인 1 수정 뒤 10회차 MPPI에서 재탐색 중 "Failed to make progress" 1회(재확인 위치 → obs_2 되돌아가기, 회복 동작 없이 도착). 앞 MPPI 사례와 같은 구간이다.
+- 단위 테스트: `delivery_mission`·`hospital_sim`·`target_navigation`·`patient_perception` 108개 통과.
+- 각 실행 끝의 `appearance_node` 등 Traceback(`RCLError: … rcl_shutdown() was called`)은 SIGINT 정리 때 나며 수정 전에도 같았다.
+- 서버 중단 2회: 2026-11-24 03:16 시스템 절전(`systemd-logind: The system will suspend now!`, 원인 로그 없음, 깨어나지 못함), 2026-11-27 02:24 nouveau `TRAP_MP_EXEC … [TIMEOUT]`(채널 `gnome-shell`) 뒤 다운. 각각 진행 중이던 1회를 버리고 다시 돌렸다.
+
+**미확인**
+
+- 원인 2 수정의 효과는 6회(위치 계산 12번)뿐이다. 수정 전 TF 실패는 위치 계산 약 20번에 1번이라 횟수로는 아직 입증되지 않았다.
+- 원인 3: 목표 수락 시간 초과가 원래 약 30회에 1회라 16회 무발생으로는 효과를 말할 수 없다. 2 s 뒤 재시도 경로는 서버에서 실행되지 않았다(단위 테스트만).
+- 짝이 맞는 프레임이 없을 때(`pair=latest`)는 16회에서 나오지 않았다.

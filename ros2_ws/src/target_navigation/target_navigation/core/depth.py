@@ -131,6 +131,24 @@ def stamps_close(stamp_a_ns: int, stamp_b_ns: int, max_dt_s: float) -> bool:
     return abs(int(stamp_a_ns) - int(stamp_b_ns)) <= max_dt_s * 1e9
 
 
+def newest_synced_pair(rgb_stamps_ns: Sequence[int], depth_stamps_ns: Sequence[int],
+                       max_dt_s: float) -> Optional[Tuple[int, int]]:
+    """Indices (rgb, depth) of the newest RGB frame that has a depth frame within ``max_dt_s``.
+
+    An RGB-D sensor stamps both images of a frame alike but they arrive on separate topics, so the
+    newest message of each topic is often from different frames. Lists are oldest first.
+    """
+    for i in range(len(rgb_stamps_ns) - 1, -1, -1):
+        best = None
+        for j, d in enumerate(depth_stamps_ns):
+            dt = abs(int(rgb_stamps_ns[i]) - int(d))
+            if dt <= max_dt_s * 1e9 and (best is None or dt < best[0]):
+                best = (dt, j)
+        if best is not None:
+            return i, best[1]
+    return None
+
+
 def is_fresh(stamp_ns: int, now_ns: int, max_age_s: float) -> bool:
     """Observation is not older than ``max_age_s`` (and not from the future by more)."""
     age = (int(now_ns) - int(stamp_ns)) / 1e9
