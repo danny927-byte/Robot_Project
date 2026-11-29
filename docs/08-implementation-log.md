@@ -996,3 +996,13 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 
 - TB4 로비 등록: 전신이 아닌 상자를 등록에서 거부하고 다시 관찰하는 검사(예: 상자 아래 끝이 바닥 근처인지, 세로/가로 비)와, 로비에서 TB4로 전신이 잡히는 등록 자세(거리·카메라 기울기) 중 무엇으로 갈지 결정이 필요하다. 로비 1회만 실행했다.
 - 로비 TB4 데모 재시도는 위 결정 뒤. MPPI/DWB 비교는 하지 않았다.
+
+**등록 전신 검사 (2026-11-29, 클라우드에서 구현, 서버 미검증)**
+
+로비 TB4 2차 실패(`target_not_found:below_min_score`)의 원인은 등록 때 상반신 상자만 저장된 것이었다. 사용자 결정에 따라 (1) 상반신만 잡힌 상자는 등록에서 거부하고 다시 관찰하며, (2) 로비에서 TB4가 전신을 잡도록 등록 자세를 바꾼다. 이번에 (1)을 넣었고, (2)는 서버 화면을 보고 정한다.
+
+- `target_navigation.core.depth.body_extent`: 상자 아래·위 가장자리의 가운데 픽셀 광선을, 사람 몸통 점을 지나며 카메라를 향한 수직면과 만나게 해 바닥 기준 높이를 구한다. 카메라 높이와 기울기는 TF로 들어와서 로봇과 상관없다. `full_body_reason`: 발 높이가 0.3 m보다 높거나 키가 1.2 m보다 작으면 `partial_body:feet=…m,height=…m`.
+- `appearance_node` 등록: 외형 검사 뒤 `_locate` 깊이·TF로 위를 계산한다. 실패하면 이유를 응답하고 로그 `register <id>: partial_body… bbox=[…] score=…`를 남긴다. 성공 때도 `register body: feet=… top=…`. 매개변수 `require_full_body_at_registration`(기본 true), `max_feet_height_m` 0.3, `min_body_height_m` 1.2.
+- 미션: `partial_body`는 등록 시도 횟수(기본 3회)를 쓰며 다시 관찰한다. 깊이·TF가 아직 없는 `body_check_unavailable`은 카메라 준비 대기와 같이 시도 횟수를 쓰지 않고 기다린다.
+- 테스트: `target_navigation` 17개(전신·상반신 상자를 delivery_bot·TB4 카메라, 2.5·3 m, 회전한 카메라로 확인), `delivery_mission` 38개, `patient_perception` 29개, `hospital_sim` 32개 통과.
+- 서버에서 볼 것: delivery_bot 소형·로비 등록이 그대로 통과하는지(`register body` 로그의 발·머리 높이), TB4 로비에서 `partial_body`로 거부되는지, 그리고 (2) 등록 자세 조정.

@@ -228,7 +228,7 @@ class DeliveryMission:
 
     @staticmethod
     def _not_ready(reason: str) -> bool:
-        return any(k in reason for k in ("no_image", "stale_image", "service_unavailable"))
+        return any(k in reason for k in ("no_image", "stale_image", "service_unavailable", "body_check_unavailable"))
 
     def _wait_sensor(self, reason: str) -> bool:
         """True (and count one retry) while the camera/service may still be starting."""

@@ -340,6 +340,18 @@ class MissionTests(unittest.TestCase):
         self.assertEqual((kinds(cmds), cmds[0].delay_s), (["RegisterAppearance"], 1.0))
         self.assertEqual(m.state, M.REGISTER_APPEARANCE)
 
+    def test_partial_body_registration_observes_again(self):
+        m = M.DeliveryMission(M.MissionConfig(max_register_attempts=2, sensor_retry_s=1.0, sensor_wait_s=2.0))
+        m.start()
+        m.on_prescription("D1")
+        cmds = m.on_appearance(False, "body_check_unavailable:rgb_depth_not_synchronized")  # depth not ready: wait
+        self.assertEqual((kinds(cmds), cmds[0].delay_s), (["RegisterAppearance"], 1.0))
+        cmds = m.on_appearance(False, "partial_body:feet=0.85m,height=0.80m")                # upper body only: retry
+        self.assertEqual((kinds(cmds), cmds[0].delay_s), (["RegisterAppearance"], 0.0))
+        m.on_appearance(False, "partial_body:feet=0.85m,height=0.80m")
+        self.assertEqual((m.state, m.reason),
+                         (M.FAILED, "appearance_registration_failed:partial_body:feet=0.85m,height=0.80m"))
+
     def test_camera_wait_is_bounded(self):
         m = M.DeliveryMission(M.MissionConfig(max_scan_attempts=1, sensor_retry_s=1.0, sensor_wait_s=2.0))
         m.start()
