@@ -11,11 +11,12 @@ from .depth import (
     estimate_person_point,
     full_body_reason,
     is_fresh,
+    newest_synced_pair,
     stamps_close,
 )
 
 __all__ = [
     "ApproachSettings", "Goal", "Grid", "candidate_goals", "choose_goal", "DepthEstimate",
     "DepthSettings", "Intrinsics", "back_project", "depth_to_meters", "estimate_person_point",
-    "is_fresh", "stamps_close", "BodyExtent", "body_extent", "full_body_reason",
+    "is_fresh", "newest_synced_pair", "stamps_close", "BodyExtent", "body_extent", "full_body_reason",
 ]

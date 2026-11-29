@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from target_navigation.core import (  # noqa: E402
     ApproachSettings, Grid, Intrinsics, back_project, body_extent, candidate_goals, choose_goal,
-    depth_to_meters, estimate_person_point, full_body_reason, is_fresh, stamps_close,
+    depth_to_meters, estimate_person_point, full_body_reason, is_fresh, newest_synced_pair, stamps_close,
 )
 
 # 640x480, HFOV 1.047 (as in hospital_sim): fx = 320 / tan(0.5235)
@@ -136,6 +136,22 @@ class DepthTests(unittest.TestCase):
         self.assertFalse(stamps_close(1_000_000_000, 1_060_000_000, 0.05))
         self.assertTrue(is_fresh(10_000_000_000, 10_500_000_000, 1.0))
         self.assertFalse(is_fresh(10_000_000_000, 12_000_000_000, 1.0))
+
+    def test_newest_synced_pair(self):
+        # RGB-D frames 0.1 s apart; the two topics arrive separately, so the newest of each can be
+        # from different frames (21 % of samples on the server, docs/08 2026-11-27).
+        s = 100_000_000
+        rgb = [10 * s, 11 * s, 12 * s]
+        # depth of the newest RGB frame not here yet -> newest RGB that has a depth
+        self.assertEqual(newest_synced_pair(rgb, [10 * s, 11 * s], 0.05), (1, 1))
+        # depth one frame ahead of RGB -> newest RGB still pairs with its own depth
+        self.assertEqual(newest_synced_pair(rgb, [11 * s, 12 * s, 13 * s], 0.05), (2, 1))
+        # small jitter is accepted
+        self.assertEqual(newest_synced_pair(rgb, [12 * s + 10_000_000], 0.05), (2, 0))
+        # nothing within tolerance
+        self.assertIsNone(newest_synced_pair(rgb, [5 * s], 0.05))
+        self.assertIsNone(newest_synced_pair([], [10 * s], 0.05))
+        self.assertIsNone(newest_synced_pair(rgb, [], 0.05))
 
 
     def test_future_and_stale_observation_at_age_limit(self):
