@@ -764,13 +764,32 @@ PY
 | MPPI | 4479a1c | 5 | 5/5 | 177.2 s | 81.2 s | 43.8 s | 0/5 |
 
 - 재탐색이 없는 회차끼리는 RPP가 약 1.4 s 빠르다(175.8 vs 177.2 s). 주로 약국 → 대기실 구간 차이(약 1.2 s)다.
-- 재확인 재탐색은 RPP에서만 나왔다(앞 2회 포함 7회 중 2회, MPPI 5회 중 0회). 횟수가 적어 제어기 차이라고 단정하지 않는다.
+- 재확인 재탐색은 RPP에서만 나왔다(앞 2회 포함 7회 중 2회, MPPI 5회 중 0회). 횟수가 적어 제어기 차이라고 단정하지 않는다. (아래 복귀 검증 6회에서 MPPI에도 1회 나왔다.)
+
+**출발점 복귀까지 검증 (2026-11-24, 브랜치 `fix/demo-wait-return-home`)**
+
+지금까지의 로비 월드 실행은 스크립트가 미션 종료 직후 끝나 복귀 주행이 취소됐다(RPP 첫 1회만 수동 정리 전에 복귀를 마쳐 53.6 s를 기록). 미션 노드는 종료 뒤의 주행 결과를 로그에 남기지 않는다(`on_nav_result`가 `stale_nav_result`로 무시). 그래서 `run_delivery_demo.sh`가 마지막 `return_home` 주행 뒤 `bt_navigator` 결과 줄을 `RETURN_TIMEOUT`(기본 180 s)까지 기다리고, 복귀 시간과 AMCL 위치(목표까지 거리)를 `summary.txt`에 남기게 했다. 지난 로그로 파싱을 확인(53.6 s 재현)한 뒤, 같은 코드(`main` 72a3e1f)로 MPPI 3회·RPP 3회를 연속 실행했다.
+
+| 제어기 | 회차 | 결과 | 처방 QR → 인계 | 재확인 재탐색 | 복귀 | 복귀 시간 | 복귀 AMCL | 목표까지 |
+|---|---|---|---|---|---|---|---|---|
+| MPPI | 1 | done | 179.1 s | 0 | succeeded | 52.6 s | (1.05, 2.87) | 0.136 m |
+| MPPI | 2 | done | 223.8 s | 1 | succeeded | 53.1 s | (1.04, 2.96) | 0.056 m |
+| MPPI | 3 | done | 177.6 s | 0 | succeeded | 53.0 s | (1.02, 2.93) | 0.073 m |
+| RPP | 1 | done | 190.2 s | 1 | succeeded | 52.3 s | (1.13, 3.00) | 0.127 m |
+| RPP | 2 | done | 176.6 s | 0 | succeeded | 52.6 s | (1.08, 2.99) | 0.083 m |
+| RPP | 3 | done | 189.8 s | 1 | succeeded | 52.5 s | (1.12, 3.02) | 0.127 m |
+
+- 6회 모두 배송 `done`과 출발점 복귀 성공. 복귀 시간 52.3–53.1 s, AMCL 기준 목표(1.00, 3.00)까지 0.056–0.136 m(도착 허용 0.15 m 안). 스크립트는 복귀 뒤 스스로 끝났고 남은 프로세스 0.
+- 복귀 AMCL 값은 AMCL이 일정 거리·각도를 움직여야 갱신되므로 도착 순간보다 조금 이전의 추정일 수 있다(`transient_local`로 마지막 값을 읽음). 정지 정확도 비교에는 쓰지 않는다.
+- MPPI 2회차: 재확인에서 외형 MATCH(0.881)인데 위치 없는 MATCH로 재탐색했다. MPPI에서 처음 나온 `no_position`이다. 재확인 위치 (4.73, 8.41)에서 obs_2 (4.50, 8.00)로 되돌아가는 주행 중 "Failed to make progress" 1회가 나왔지만, 회복 동작 없이 약 4 s 뒤 도착했다. 이 회차만 처방 QR → 인계가 길다(223.8 s).
+- 재확인 `no_position` 재탐색 누적(로비 월드): RPP 10회 중 4회, MPPI 8회 중 1회. 제어기와 관계가 있어 보이지만 원인이 로그에 없어 단정하지 않는다.
 
 **미확인**
 
 - 회전한 접수대 메시 방향, 행인 모델 표시(headless 실행이라 화면을 보지 않았다).
-- 재확인 `no_position`의 원인(깊이 무효/TF/정지 자세) 구분. 확인하려면 재확인 순간의 로봇 자세와 `target_navigation`의 실패 이유를 로그에 남겨야 한다.
-- 행인 근처 회피(경로가 행인 옆을 지났는지 확인하지 않았다), 로비 월드 출발점 복귀(두 제어기 모두). 정지 인물 위치가 고정이라 모든 회차가 같은 장면이다.
+- 재확인 `no_position`의 원인(깊이 무효/TF/정지 자세) 구분. 확인하려면 재확인 순간의 로봇 자세와 `target_navigation`의 실패 이유를 로그에 남겨야 한다. 로비 월드에서 18회 중 5회 나와 재현은 쉽다. → 원인(RGB·깊이 프레임 불일치, TF 수신 막힘)과 수정은 아래 2026-11-27~28 기록.
+- 행인 근처 회피(경로가 행인 옆을 지났는지 확인하지 않았다). 정지 인물 위치가 고정이라 모든 회차가 같은 장면이다.
+- 수정한 스크립트의 신호(INT·TERM) 정리 경로는 다시 시험하지 않았다.
 
 ## MPPI 목표 앞 정지 원인과 수정 — 2026-11-23
 
@@ -964,3 +983,178 @@ locate …: ok pos=(5.40,10.79) depth=2.44m samples=4356 bbox=[160,71,276,474] c
 - 조명·거리 변화와 더 많은 반복(이번은 2회, 같은 렌더러·같은 자세).
 - 비교 인물의 베이지 하의가 보이는 측면 각도는 이 배치에서 만들지 못했다(두 사람이 겹침). 대상과 상·하의가 같은 색인 사람이 기준일 때의 정면 오판 가능성은 계산으로만 추론했고 장면으로 확인하지 않았다.
 - 상태 머신 안에서 정면 HOLD → 측면 이동 → 재판단 흐름, `/perception/find_target` 서비스 경로(이번은 같은 core 함수를 스크립트에서 직접 호출).
+
+## 재확인 `no_position` 원인과 수정, 첫 주행 목표 수락 시간 초과 — 2026-11-27~28
+
+브랜치 `fix/verify-no-position`(`main` 0d192d6 기반, #40 원인 로그 포함). 로비 월드, `run_delivery_demo.sh layout:=hospital_lobby_layout.yaml controller:=…`, 실행마다 새 `data_dir`·격리 값, 남은 프로세스 0. 원시 출력은 Git 제외 경로 `data/runtime/nopos_probe/`.
+
+**원인 1: 최신 RGB와 최신 깊이가 다른 프레임 (`rgb_depth_not_synchronized`)**
+
+- #40 로그로 처음 잡힌 원인(2026-11-24 RPP, obs_2 관찰): `locate …: no_position reason=rgb_depth_not_synchronized samples=0`. 1 s 뒤 같은 지점 재관찰에서 위치를 얻었다. 재확인은 관찰이 1번뿐이라 같은 일이 나면 바로 재탐색한다.
+- 측정: 배송 1회 동안 `/camera/image`·`/camera/depth_image`의 각 최신 메시지 시각을 0.137 s마다 비교(`appearance_node`와 같은 방식). 표본 1096개 중 231개(21.1 %)에서 차이가 0.05 s(`max_rgb_depth_dt_s`)를 넘었다. 차이 분포: 0.0 s 865, ±0.1 s 203, ±0.2 s 22, 0.3–0.4 s 6. RGB가 새것 125, 깊이가 새것 106. 한 프레임의 두 영상 중 깊이가 늘 먼저 왔다(1223프레임). RGB-D 센서(`rgbd_camera`, 10 Hz)는 두 영상에 같은 시각을 붙이지만 토픽이 따로라, 각 토픽의 최신 메시지를 짝지으면 다른 프레임이 섞인다. 재확인 실패율(로비 월드 18회 중 5회, 약 28 %)과 비슷하다.
+- 수정(`patient_perception/appearance_node.py`, `target_navigation/core/depth.py`): 최근 RGB·깊이를 8프레임씩 보관하고, `find`에서 시각 차가 0.05 s 안인 짝이 있는 가장 새 RGB 프레임으로 검출과 위치 계산을 한다(`newest_synced_pair`, ROS 무관 단위 테스트). 짝이 없으면 예전처럼 최신 RGB와 최신 깊이를 쓰고 거부 이유를 남긴다. `locate` 로그에 `pair=synced|latest`.
+
+**원인 2: 서비스 콜백 안의 TF 대기가 TF를 받지 못함 (`tf_unavailable`)**
+
+- 원인 1 수정 뒤 10회 중 1회(MPPI) 재확인에서 `no_position:tf_unavailable: Lookup would require extrapolation into the future. Requested time 207.300 but the latest data is at time 207.298`. 영상보다 최신 TF가 2 ms 늦었고, `tf_timeout_s` 0.3 s를 기다린 뒤 실패했다(`find` → `locate` 308 ms, 다른 위치 계산은 1–3 ms).
+- `TransformListener`의 기본값 `spin_thread=False`에서는 TF 구독을 노드의 실행기가 처리한다. `_locate`는 `find` 서비스 콜백 안에서 기다리므로 그동안 실행기가 막혀 새 TF가 들어오지 않는다. rclpy `Buffer` 소스와 [Robotics StackExchange 398316](https://answers.ros.org/question/398316/)도 콜백 안 블로킹 조회가 TF 수신을 막는다고 적고 있다.
+- 수정: `TransformListener(self.tf_buffer, self, spin_thread=True)`. `approach_planner_node`는 기다리지 않고 최신 TF(`Time()`)만 조회해 바꾸지 않았다.
+
+**원인 3(별건): 첫 주행 목표 수락 시간 초과로 배송 실패**
+
+- 2026-11-24 RPP 1회: 약국 주행 시작 1 s 뒤 `Timed out while waiting for action server to acknowledge goal request for follow_path` → `Goal failed`. 같은 시각 `controller_server` 루프 3.98 Hz(목표 10 Hz). 미션이 곧바로 다시 보낸 목표도 50 ms 만에 같은 이유로 실패해 `failed nav_failed:pharmacy:status=6`(이후 복귀는 성공).
+- Jazzy `BtActionNode`는 틱마다 최대 `bt_loop_duration`/2(5 ms)만 기다리고, 합계가 `default_server_timeout`(20 ms, Nav2 기본값)을 넘으면 실패한다(`/opt/ros/jazzy/include/nav2_behavior_tree/bt_action_node.hpp`). 참고: [navigation2 #4278](https://github.com/ros-navigation/navigation2/issues/4278)(같은 경고, 100 ms에서도 간헐 발생 보고), [navigation2 PR #2320](https://github.com/ros-navigation/navigation2/pull/2320)(이 값을 매개변수로 노출), [BT Navigator 설정 문서](https://docs.nav2.org/configuration/packages/configuring-bt-navigator.html).
+- 수정: `default_server_timeout` 20 → 100 ms(rpp·mppi·dwb). 미션의 주행 재시도는 2 s 뒤에 보낸다(`MissionConfig.nav_retry_delay_s`, `Navigate.delay_s`, `mission_node`가 벽시계로 기다리고 그 사이 새 목표가 오면 버림, 단위 테스트 1개).
+
+**확인**
+
+| 단계 | 회차 | 배송 | 복귀 | 위치 계산 | `no_position` | 재확인 재탐색 |
+|---|---|---|---|---|---|---|
+| 수정 전(로비 월드 누적) | 18 | 18/18 | — | — | — | 5 (RPP 4/10, MPPI 1/8) |
+| 원인 1 수정 | 10 (RPP 5, MPPI 5) | 10/10 | 10/10 | 20회 모두 `pair=synced` | 1 (`tf_unavailable`) | 1 (MPPI) |
+| 원인 1·2 수정 | 6 (RPP 3, MPPI 3) | 6/6 | 6/6 | 12회 모두 `pair=synced`, 1–2 ms | 0 | 0 |
+
+- 16회 모두 "목표 수락 시간 초과" 0회, 주행 재시도 0회. 재탐색 없는 15회의 처방 QR → 인계 175.8–183.5 s(평균 177.6 s), 복귀 52.2–53.3 s, AMCL 기준 출발점까지 0.048–0.157 m.
+- 원인 1 수정 뒤 10회차 MPPI에서 재탐색 중 "Failed to make progress" 1회(재확인 위치 → obs_2 되돌아가기, 회복 동작 없이 도착). 앞 MPPI 사례와 같은 구간이다.
+- 단위 테스트: `delivery_mission`·`hospital_sim`·`target_navigation`·`patient_perception` 108개 통과.
+- 각 실행 끝의 `appearance_node` 등 Traceback(`RCLError: … rcl_shutdown() was called`)은 SIGINT 정리 때 나며 수정 전에도 같았다.
+- 서버 중단 2회: 2026-11-24 03:16 시스템 절전(`systemd-logind: The system will suspend now!`, 원인 로그 없음, 깨어나지 못함), 2026-11-27 02:24 nouveau `TRAP_MP_EXEC … [TIMEOUT]`(채널 `gnome-shell`) 뒤 다운. 각각 진행 중이던 1회를 버리고 다시 돌렸다.
+
+**미확인**
+
+- 원인 2 수정의 효과는 6회(위치 계산 12번)뿐이다. 수정 전 TF 실패는 위치 계산 약 20번에 1번이라 횟수로는 아직 입증되지 않았다.
+- 원인 3: 목표 수락 시간 초과가 원래 약 30회에 1회라 16회 무발생으로는 효과를 말할 수 없다. 2 s 뒤 재시도 경로는 서버에서 실행되지 않았다(단위 테스트만).
+- 짝이 맞는 프레임이 없을 때(`pair=latest`)는 16회에서 나오지 않았다.
+
+## TurtleBot 4 로봇 옵션 — 2026-11-27
+
+TurtleBot 3 대신 TurtleBot 4를 고른 이유: OAK-D(RGB-D)가 기본 센서이고 ROS 2 Jazzy·Gazebo Harmonic 공식 시뮬레이터가 있다. 기존 `delivery_bot`은 기본값으로 두고 `robot:=turtlebot4`를 추가했다. 자세한 표와 설치 방법은 `ros2_ws/src/hospital_sim/README.md` "로봇 선택".
+
+**현재 상태 (2026-11-30 기준 요약)**: 서버에서 스폰 자세, DiffDrive 속도 한계, 800x600 렌더링 주기(8.3 Hz)와 RTF(0.97), 카메라 TF, 낮은 시점의 사람 검출·QR 판독·`locate`, Nav2(RPP) 주행을 확인했다. 수정 뒤 TB4 로비 2회, TB4 소형 1회, `delivery_bot` 로비 1회 전체 배송이 모두 `done`이다. 남은 것은 이 절 맨 아래 "남은 것"에 있다(MPPI/DWB, #44를 합친 뒤 TB4 재실행, 기울기 변경 시 QR 앨리어싱). 아래 중간 단계의 "미검증"·"남은 것"은 작성 당시 기록이다.
+
+**구현**
+
+- `hospital_sim/config/robots.yaml`: 로봇 프로필(모델, 브리지, Nav2 덮어쓰기, `footprint_radius`, 라이다·카메라 자세). `hospital.launch.py`·`nav2.launch.py`·`delivery_demo.launch.py`에 `robot` 인자(`delivery_bot`|`turtlebot4`, 기본 `delivery_bot`)를 추가했다. 기본 실행의 스폰·브리지·TF 값은 이전과 같다.
+- `models/turtlebot4/model.sdf`: TurtleBot 4 Standard 치수 모델(Create 3 바퀴 간격 0.233 m, 반지름 0.03575 m, 최고 0.306 m/s, RPLIDAR `rplidar_link` 높이 0.193 m, OAK-D `oakd_rgb_camera_frame` (-0.0596, 0, 0.2435)). 공식 패키지에 의존하지 않는다.
+- `config/turtlebot4_bridge.yaml`: Gazebo `/oakd/rgb/preview/{image,depth_image,camera_info}`, `/model/turtlebot4/tf`를 기존 ROS 토픽(`/camera/*`, `/tf`)으로 연결한다. 인식·QR·접근·미션 노드는 바꾸지 않았다. 위치는 depth 헤더의 `frame_id`(`oakd_rgb_camera_optical_frame`)와 TF로 계산하므로 카메라 기울기도 TF로 처리된다.
+- `hospital_bringup/config/nav2_turtlebot4.yaml`: `nav2_<controller>.yaml` 뒤에 덮어쓴다. `robot_radius` 0.18 m, AMCL 라이다 범위 0.164–12 m. 제어기 설정은 로봇 비교를 위해 공유한다(속도 한계 0.26 m/s·1.0 rad/s는 TurtleBot 4 한계 안).
+- 공식 설정과 다른 점(시뮬레이션 조정): OAK-D를 위로 0.25 rad 기울였다. 높이 0.24 m에서 수평이면 처방 QR(높이 1.0 m)·약 봉투 QR(0.85 m) 위쪽과 2.5 m 재확인 때 사람 머리가 화면 밖이다. 영상은 800x600·HFOV 1.047(공식 320x240·HFOV 1.25)로 QR 모듈당 처방 3.5 px, 봉투 4.3 px이다(`delivery_bot` 3.4, 4.4). 기존 기준 3 px에 HFOV 1.25·640x480은 2.4 px, HFOV 1.047·640x480은 2.9 px로 미달했다. 타워 상판은 기울인 카메라 시야를 가려서 넣지 않았다.
+
+**확인 (클라우드, ROS·Gazebo 없음)**
+
+- `hospital_sim` 테스트 32개 통과, 1개 건너뜀(기존). 새 `test_robots.py`: 프로필 ↔ SDF 센서 자세·프레임·영상 크기, 브리지 ROS 토픽 집합, `/tf` 원천, AMCL 범위, Nav2 반지름 ≥ 몸체. `test_layout.py`의 시야 검사를 카메라 기울기까지 넣은 핀홀 투영으로 바꾸고 로봇마다 실행한다(등록 QR·사람, 약 봉투 QR, 관찰 지점 좌석, 2.5 m 재확인 전신). TurtleBot 4 카메라를 수평으로 두거나 640x480으로 바꾸면 이 검사가 실패하는 것을 확인했다.
+- 세 launch 파일의 `robot` 처리(스폰 이름·SDF, 브리지 파일, 고정 TF, Nav2 덮어쓰기, `footprint_radius`, 잘못된 이름 오류)를 ROS 모듈 대역으로 실행해 확인했다. 실제 `ros2 launch`는 실행하지 않았다.
+
+**서버에서 확인할 것 (작성 당시 계획, 결과는 아래 "서버 확인 (2026-11-28)")**
+
+```bash
+source /opt/ros/jazzy/setup.bash && cd ros2_ws && colcon build --packages-up-to hospital_bringup && source install/setup.bash && cd ..
+ros2 launch hospital_sim hospital.launch.py robot:=turtlebot4
+ros2 topic hz /camera/image                                   # 800x600 소프트웨어 렌더링 주기
+ros2 run tf2_ros tf2_echo base_link oakd_rgb_camera_optical_frame
+python3 scripts/sim/grab_frame.py data/runtime/tb4_frame         # 처방 QR·환자 A가 화면 안인지
+python3 scripts/sim/scan_peek.py                               # 라이다가 몸체를 찍지 않는지
+bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
+```
+
+- Gazebo에서 모델이 기울지 않고 서는지(`gz model -m turtlebot4 -p`), DiffDrive `max_linear_velocity`·`max_angular_velocity`가 Harmonic에서 적용되는지.
+- 800x600 카메라 + 라이다의 real-time factor와 `/camera/image` 주기. 느리면 `robots.yaml`·`model.sdf`의 영상 크기를 함께 바꾸고 `test_layout.py`의 QR 기준을 다시 본다.
+- 낮고 기울어진 시점에서 YOLO 사람 검출, 상·하의 영역 분리, QR 디코딩, 2.5 m 재확인 위치(`locate … ok`)가 `delivery_bot`처럼 나오는지. 외형 기준값은 `delivery_bot` 장면에서 정했다.
+- 좁은 곳 통과와 RPP/MPPI/DWB 동작은 작은 반지름으로 달라질 수 있다.
+- 공식 `ros-jazzy-turtlebot4-simulator` 설치 여부(이 브랜치는 필요 없음).
+
+**서버 확인 (2026-11-28, 이 브랜치, 워크트리에서 격리 실행)**
+
+조건: 다른 시뮬레이션 없음(시작 시 load 0.9), `ROS_DOMAIN_ID`·`GZ_PARTITION` 격리, `LIBGL_ALWAYS_SOFTWARE=1`, 가중치 `yolo26n.onnx`, 제어기 RPP(기본).
+
+- 빌드·테스트: `colcon build --packages-up-to hospital_bringup` 성공. `hospital_sim` 테스트 33개 통과(서버에서는 건너뛴 것 없음).
+- 단독 실행(`hospital_small`, 20 s씩):
+
+  | 항목 | `turtlebot4` | `delivery_bot` |
+  |---|---|---|
+  | `/camera/image` | 8.3 Hz (800x600) | 8.6 Hz (640x480) |
+  | `/scan` | 9.7 Hz | 9.8 Hz |
+  | RTF (`/clock` 대 벽시계) | 0.97 | 0.98 |
+
+- 자세: 스폰 뒤 `gz model -m turtlebot4 -p` (0.5, 1.5, 0.0), roll·pitch 0. `/cmd_vel` 1.0 m/s·3.0 rad/s를 넣으면 `/odom` 최대 0.306 m/s·1.9 rad/s로, DiffDrive 한계가 Harmonic에서 적용된다. 주행 뒤에도 z·roll·pitch 0.
+- TF `base_link → oakd_rgb_camera_optical_frame`: (-0.060, 0, 0.243), 광축(optical z)이 `base_link`에서 (0.969, 0, 0.247), 즉 앞쪽 위로 14.3°.
+- `grab_frame.py`: RGB 800x600 `rgb8`, `frame_id` `oakd_rgb_camera_optical_frame`. 등록 위치에서 처방 QR 판과 환자 A 전신이 화면 안(두 월드 모두).
+- `scan_peek.py`: 360개 모두 유효, 최소 0.377 m(뒤쪽 벽). 0.3 m 아래 값 없음, 몸체를 찍지 않는다.
+- 전체 배송, `hospital_small`: `done virtual_handover`. 처방 QR → 인계 135 s, 처방·봉투 QR 각각 1회에 판독, obs_1 HOLD(0.213, 0.194) → obs_2 MATCH 0.854 → 2.5 m 재확인 MATCH 0.870 → 인계. `locate` 2회 모두 `ok`(깊이 3.06 m, 2.77 m), "Failed to make progress" 0회, 인계 37.0 s 뒤 출발점(AMCL 0.11 m 안).
+- 전체 배송, `hospital_lobby` 1차: `failed prescription_unreadable:no_qr`. QR은 화면 안에 다 보이는데 OpenCV 4.6 `detect()`는 위치를 찾고 전체 화면 디코딩은 실패했다(실시간 프레임 120장 중 0장). `detectMulti()`는 위치도 못 찾았다. 같은 화면에서 찾은 위치 주변을 잘라 2배로 키우면 판독된다. `delivery_bot`의 로비 등록 화면은 그대로 판독된다.
+  - 수정: `delivery_mission/core/qr.py` `decode_qr`가 기존 두 방법(전체·흰 여백) 모두 실패하면 `detectMulti`(없으면 `detect`)로 찾은 코드 주변(한 변의 25% 여백)을 잘라 2배로 키워 다시 읽는다. 단위 테스트 1개 추가(전체 화면 판독 실패를 흉내 냄), `delivery_mission` 테스트 37개 통과. 서버 프레임 3장(TB4 소형·로비, `delivery_bot` 로비) 모두 판독.
+- 전체 배송, `hospital_lobby` 2차(QR 수정 뒤): 처방·봉투 QR 모두 1회에 판독. 그러나 `failed target_not_found:below_min_score`. obs_1–3 두 바퀴 최고 점수 0.556(환자 A), 기준 0.6 미달. 인계 없이 59.2 s 뒤 출발점 도착(0.14 m 안). "Failed to make progress" 0회.
+  - 원인: 등록 때 저장한 기준 외형이 상반신만이다. 로비 접수 화면에서 `yolo26n`이 환자 A를 상반신 상자 [288, 143, 401, 277] 점수 0.71로 내고, 전신 상자 [280, 144, 402, 536]은 0.12로 임계값(0.4) 아래다(`drop_contained`와 무관). 그래서 기준 `upper` 영역이 얼굴, `lower` 영역이 상의가 됐다. 같은 TB4 시점의 소형 월드 등록 화면은 전신 상자 0.80이 나온다. 낮은 시점(0.24 m)에서 올려다볼 때 다리 뒤에 접수 데스크·의자가 겹치는 것이 차이로 보인다(`delivery_bot` 로비 등록은 전신 0.63).
+  - 등록은 `require_all_parts_at_registration`만 보므로 상반신 상자에서도 두 영역이 "유효"로 통과한다. 이 브랜치에서는 고치지 않았다.
+
+**남은 것 (2026-11-28 당시, 아래 2026-11-29·30 절에서 해결)**
+
+- TB4 로비 등록: 전신이 아닌 상자를 등록에서 거부하고 다시 관찰하는 검사(예: 상자 아래 끝이 바닥 근처인지, 세로/가로 비)와, 로비에서 TB4로 전신이 잡히는 등록 자세(거리·카메라 기울기) 중 무엇으로 갈지 결정이 필요하다. 로비 1회만 실행했다.
+- 로비 TB4 데모 재시도는 위 결정 뒤. MPPI/DWB 비교는 하지 않았다.
+
+**등록 전신 검사 (2026-11-29, 클라우드에서 구현, 서버 확인은 아래 2026-11-30 절)**
+
+로비 TB4 2차 실패(`target_not_found:below_min_score`)의 원인은 등록 때 상반신 상자만 저장된 것이었다. 사용자 결정에 따라 (1) 상반신만 잡힌 상자는 등록에서 거부하고 다시 관찰하며, (2) 로비에서 TB4가 전신을 잡도록 등록 자세를 바꾼다. 이번에 (1)을 넣었고, (2)는 서버 화면을 보고 정한다.
+
+- `target_navigation.core.depth.body_extent`: 상자 아래·위 가장자리의 가운데 픽셀 광선을, 사람 몸통 점을 지나며 카메라를 향한 수직면과 만나게 해 바닥 기준 높이를 구한다. 카메라 높이와 기울기는 TF로 들어와서 로봇과 상관없다. `full_body_reason`: 발 높이가 0.3 m보다 높거나 키가 1.2 m보다 작으면 `partial_body:feet=…m,height=…m`.
+- `appearance_node` 등록: 외형 검사 뒤 `_locate` 깊이·TF로 위를 계산한다. 실패하면 이유를 응답하고 로그 `register <id>: partial_body… bbox=[…] score=…`를 남긴다. 성공 때도 `register body: feet=… top=…`. 매개변수 `require_full_body_at_registration`(기본 true), `max_feet_height_m` 0.3, `min_body_height_m` 1.2.
+- 미션: `partial_body`는 등록 시도 횟수(기본 3회)를 쓰며 다시 관찰한다. 깊이·TF가 아직 없는 `body_check_unavailable`은 카메라 준비 대기와 같이 시도 횟수를 쓰지 않고 기다린다.
+- 테스트: `target_navigation` 17개(전신·상반신 상자를 delivery_bot·TB4 카메라, 2.5·3 m, 회전한 카메라로 확인), `delivery_mission` 38개, `patient_perception` 29개, `hospital_sim` 32개 통과.
+- 서버에서 볼 것: delivery_bot 소형·로비 등록이 그대로 통과하는지(`register body` 로그의 발·머리 높이), TB4 로비에서 `partial_body`로 거부되는지, 그리고 (2) 등록 자세 조정.
+
+**서버 확인: 등록 전신 검사와 로비 접수 위치 (2026-11-30, 이 브랜치, 워크트리에서 격리 실행)**
+
+조건: 다른 시뮬레이션 없음(시작 시 load 1.05), `run_delivery_demo.sh` 기본 격리, RPP, `yolo26n.onnx`. `aa03596` 위에서 빌드, 테스트 `target_navigation` 17, `patient_perception` 29, `delivery_mission` 38, `hospital_sim` 33개 통과.
+
+1. 전신 검사 회귀(`aa03596`, 레이아웃 변경 전)
+   - `delivery_bot` 소형: `done`, 처방 QR → 인계 132 s. `register body: feet=-0.03m top=1.74m -> ok`. obs_2 MATCH 0.892, 재확인 0.898, `locate` 2회 `ok`. 복귀 37.0 s(0.12 m).
+   - `delivery_bot` 로비: `done`, 177 s. `feet=-0.03m top=1.74m -> ok`. MATCH 0.882, 0.876, `locate` 2회 `ok`. 복귀 52.2 s(0.08 m).
+   - TB4 로비: 상반신 상자 [288,143,401,277](0.71)가 `partial_body:feet=1.10m,height=0.65m`로 3회 거부돼 `failed appearance_registration_failed:partial_body…`. 잘못된 기준 외형은 저장하지 않는다. 등록 중 `body_check_unavailable:rgb_depth_not_synchronized`가 2번 나왔지만 시도 횟수 없이 기다렸다.
+2. TB4가 로비에서 전신을 잡게 하기
+   - 카메라 기울기(로봇별): 0.25–0.35 rad를 두 월드에서 보았다. 로비 전신 상자는 0.30(0.86)에서만 나오고 0.27·0.28·0.32는 상반신, 처방 QR은 0.25 말고는 소형 월드에서 판독되지 않았다(QR 무늬 앨리어싱). 기울기는 결과가 들쭉날쭉해서 쓰지 않았다.
+   - 로봇 등록 자세: 출발점에서 옆으로 옮기면 QR이 화면 밖이나 사람 앞에 가려져 판독이 대부분 실패했다.
+   - 환자 A 접수 위치(로비 레이아웃만): 출발점·QR·기울기는 그대로 두고 `set_pose`로 환자 A를 옮겨 두 로봇에서 YOLO(임계 0.4)와 전신 검사(`body_extent`, 발 ≤ 0.3 m, 키 ≥ 1.2 m), 처방 QR을 보았다. 원래 (4.0, 3.2)는 다리 뒤에 접수 데스크가 겹친다. (3.6–3.8, 3.6–3.8) 0.1 m 격자 9곳 모두 두 로봇 전신 1개, 전신 검사 통과, QR 판독(TB4 0.83–0.90, `delivery_bot` 0.88–0.91). 가운데 (3.7, 3.7)로 옮겼다(`hospital_lobby_layout.yaml`, `generate_world.py`로 월드 재생성). (3.45, 3.65) 근처도 검출은 됐지만 `test_layout.py`에서 `delivery_bot` 발이 화면 아래 끝(476/480 px)이라 실패해 버렸다. 소형 월드·`delivery_bot` 기본값·로봇 설정은 바꾸지 않았다. `test_layout.py`는 두 로봇·두 레이아웃 모두 통과(33개).
+3. 변경 뒤 전체 배송 (모두 `done virtual_handover`, "Failed to make progress" 0회, 처방·봉투 QR 각 1회에 판독)
+
+   | 실행 | QR → 인계 | 등록 상자 / 몸 높이 | obs MATCH → 재확인 MATCH | `locate` | 복귀 |
+   |---|---|---|---|---|---|
+   | TB4 로비 1 | 178 s | [151,109,280,559] / 발 -0.04, 위 1.74 m | 0.857 → 0.871 | 2/2 ok | 52.7 s, 0.07 m |
+   | TB4 로비 2 | 180 s | 같음 / 발 -0.04, 위 1.74 m | 0.851 → 0.877 | 2/2 ok | 52.4 s, 0.11 m |
+   | TB4 소형 | 145 s | [286,142,401,540] / 발 -0.00, 위 1.74 m | 0.792 → 0.881(no_position) → 0.711 → 0.879 | 3/4 ok | 37.1 s, 0.13 m |
+   | `delivery_bot` 로비 | 191 s | [100,74,211,469] / 발 -0.03, 위 1.74 m | 0.882 → 0.879(no_position) → 0.824/0.883 | 3/5 ok | 52.6 s, 0.14 m |
+
+   - 재확인 `no_position` 2회는 모두 `rgb_depth_not_synchronized`다. 이 브랜치에는 `fix/verify-no-position`(같은 프레임 RGB·깊이 쌍)이 없어서 생긴 기존 문제이고, 관찰 지점으로 돌아가 다시 확인해 끝났다.
+
+**남은 것**
+
+- 로비 TB4 2회, 소형 1회만 실행했다. MPPI/DWB는 하지 않았다.
+- `fix/verify-no-position`(#44)은 `main`에 병합돼 이 브랜치에 합쳤다(등록 전신 검사도 같은 프레임 RGB·깊이 짝을 쓰게 했다). 합친 뒤 TB4로는 아직 실행하지 않아 `rgb_depth_not_synchronized` 재확인 실패가 사라지는지는 미확인이다.
+- TB4 기울기를 바꾸면 처방 QR이 앨리어싱으로 판독되지 않는 문제(이번에는 기울기를 바꾸지 않아 영향 없음).
+
+## 전체 배송 반복·실패 주입 하네스 — 2026-11-30
+
+2026-11-23 측정의 반복 실행·진단 스크립트가 Git 제외 경로(`data/runtime/tools`, `/tmp`)에 흩어져 있었다(재부팅으로 `/tmp`가 지워짐, 회차마다 기동 대기가 달랐음, 결과를 launch 로그에서 손으로 뽑음). 이를 `scripts/sim`에 정리했다. 사용법은 `scripts/sim/README.md`.
+
+- `demo_harness.py`: 시나리오(`normal`, `mppi`, `coverage_cost`, `prep_timeout`, `late_nav2`)를 N회씩 `run_delivery_demo.sh`로 차례로 실행하고 `results/demo/<타임스탬프>/`(Git 제외)에 `runs.csv`(회차마다 저장)와 `summary.md`(기대 결과 횟수, 미션·복귀 시간, Nav2 시작 문제, 외형 점수, 기대와 다른 실행)를 만든다. `--parse-only`로 기존 실행 폴더를 다시 요약한다.
+- `demo_log_parse.py`: 실행 폴더 → 기록 한 줄(ROS 불필요). 종료 후 정리 단계의 프로세스 종료(gz -11 등)는 실패로 세지 않는다.
+- `inject_nav2.py`: 주행 그룹 `reset`(수명주기 관리자 RESET)과 `direct-up`(감시 노드처럼 configure→activate 바로).
+- `run_delivery_demo.sh`: `PRE_START_HOOK`·`POST_START_HOOK`(시작 직전·직후 같은 도메인에서 실행, `hook.log`), 정리 때 격리 도메인의 `ros2 daemon stop`.
+
+**확인**
+
+- 단위 테스트: `pytest scripts/sim` 9 passed(새 `test_demo_log_parse.py` 6개 포함).
+- `--parse-only`로 2026-11-23 RPP 10회 폴더를 다시 요약: 9/10, 실패 `nav_failed:pharmacy:status=6` 1회, 응답 유실 3회(`controller_server`, `map_server`), "Initial robot pose is not available" 3회, 미션 130.7–151.8 s, 복귀 36.4–37.4 s. 앞 절의 손 분석과 같다.
+- 서버 Gazebo(`main` 058419e + 이 변경, colcon build 후, `demo_harness.py normal prep_timeout late_nav2 --runs 1`):
+
+| 시나리오 | 결과 | 미션 | 출발점 복귀 | 비고 |
+|---|---|---|---|---|
+| `normal` | `done virtual_handover` (기대대로) | 130.8 s | 성공 37.0 s, 0.056 m | obs_1 HOLD 0.188 → obs_2 MATCH 0.895·0.896 |
+| `prep_timeout` | `failed preparation_timeout` (기대대로) | 81.6 s | 성공 54.3 s, 0.120 m | |
+| `late_nav2` | `done virtual_handover` (기대대로) | 147.6 s | 성공 37.0 s, 0.094 m | 주입 `reset`·`direct-up` 모두 success, 미션 "settling 3.0 s", 위치 TF 오류 0회 |
+
+- 실행당 실제 시간 209–258 s. 세 실행의 `ros2 daemon`은 정리됐다(남은 daemon 7개는 이 실행 전 00:40–01:36에 다른 도메인으로 시작된 것).
+
+**미확인**
+
+- `mppi`·`coverage_cost` 시나리오는 이번에 하네스로 돌리지 않았다(launch 인자만 다르고 같은 경로).
+- 로그 문구가 바뀌면 파서가 조용히 빈 값을 낼 수 있다(`state=unknown`·notes로 드러나게 했지만 필드별 검사는 없음).

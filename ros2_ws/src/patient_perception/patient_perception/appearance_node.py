@@ -12,9 +12,15 @@ Publishes  /perception/debug_image (boxes + scores, original header kept)
   (core.matching). Only a MATCH gets a position: depth window -> optical
   point -> TF to ``target_frame`` at the image stamp. Any failure returns an
   invalid observation (no fake origin).
+* Registration stores only a whole standing person: the box's bottom and top
+  edges are put at the person's depth and TF'd to ``target_frame`` (floor z=0).
+  A box that starts above ``max_feet_height_m`` or spans less than
+  ``min_body_height_m`` (e.g. an upper-body box over a desk) is refused as
+  ``partial_body:...`` so the mission observes again (any robot/camera height).
 """
 import math
 import os
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -31,12 +37,16 @@ from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import Buffer, TransformException, TransformListener
 import tf2_geometry_msgs  # noqa: F401  (registers PointStamped transforms)
 
+from delivery_interfaces.msg import TargetObservation
 from delivery_interfaces.srv import FindTarget, RegisterAppearance
 from patient_perception.core import (
     Candidate, extract_appearance, load_appearance, load_config, match_candidates, save_appearance,
 )
 from patient_perception.core.detector import OnnxPersonDetector
-from target_navigation.core.depth import DepthSettings, Intrinsics, depth_to_meters, estimate_person_point, stamps_close
+from target_navigation.core.depth import (
+    DepthSettings, Intrinsics, body_extent, depth_to_meters, estimate_person_point, full_body_reason,
+    newest_synced_pair, stamps_close,
+)
 
 
 class AppearanceNode(Node):
@@ -54,6 +64,9 @@ class AppearanceNode(Node):
         p("max_rgb_depth_dt_s", 0.05)
         p("tf_timeout_s", 0.3)
         p("require_all_parts_at_registration", True)
+        p("require_full_body_at_registration", True)
+        p("max_feet_height_m", 0.3)       # box bottom above this = legs not in the box
+        p("min_body_height_m", 1.2)       # standing patient models are about 1.7 m
 
         self.feature_cfg, self.match_cfg = load_config(self.get_parameter("feature_config").value)
         self.bridge = CvBridge()
@@ -67,21 +80,48 @@ class AppearanceNode(Node):
             self.get_logger().error(f"no person detector ({exc}); services will answer no_detector")
 
         self.rgb = self.depth = self.info = None
-        self.create_subscription(Image, "/camera/image", lambda m: setattr(self, "rgb", m), qos_profile_sensor_data)
-        self.create_subscription(Image, "/camera/depth_image", lambda m: setattr(self, "depth", m),
-                                 qos_profile_sensor_data)
+        # The RGB-D sensor stamps both images of a frame alike, but they arrive on separate topics:
+        # the newest of each differed in 21 % of samples (docs/08 2026-11-27). Keep a few frames
+        # (10 Hz) so a MATCH is located with the depth of its own frame.
+        self._rgb_buf, self._depth_buf = deque(maxlen=8), deque(maxlen=8)
+        self.create_subscription(Image, "/camera/image", self._on_rgb, qos_profile_sensor_data)
+        self.create_subscription(Image, "/camera/depth_image", self._on_depth, qos_profile_sensor_data)
         self.create_subscription(CameraInfo, "/camera/camera_info", lambda m: setattr(self, "info", m),
                                  qos_profile_sensor_data)
         self.debug_pub = self.create_publisher(Image, "/perception/debug_image", 2)
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Own thread: _locate waits up to tf_timeout_s inside a service callback, and with the default
+        # (spin_thread=False) no TF arrives while that callback blocks the executor, so a frame 2 ms
+        # newer than the last TF always timed out (tf_unavailable: extrapolation, docs/08 2026-11-28).
+        self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=True)
         self.create_service(RegisterAppearance, "/perception/register_appearance", self._register)
         self.create_service(FindTarget, "/perception/find_target", self._find)
         self._ref_cache = {}
 
     # ---- helpers ----------------------------------------------------------
-    def _fresh_rgb(self):
-        msg = self.rgb
+    def _on_rgb(self, msg):
+        self.rgb = msg
+        self._rgb_buf.append(msg)
+
+    def _on_depth(self, msg):
+        self.depth = msg
+        self._depth_buf.append(msg)
+
+    def _synced_rgb(self):
+        """Newest fresh RGB frame with its own depth frame, else the newest RGB and no depth."""
+        rgbs, depths = list(self._rgb_buf), list(self._depth_buf)
+        pair = newest_synced_pair([Time.from_msg(m.header.stamp).nanoseconds for m in rgbs],
+                                  [Time.from_msg(m.header.stamp).nanoseconds for m in depths],
+                                  self.get_parameter("max_rgb_depth_dt_s").value)
+        if pair is not None:
+            msg, why = self._fresh_rgb(rgbs[pair[0]])
+            if msg is not None:
+                return msg, depths[pair[1]], why
+        msg, why = self._fresh_rgb()
+        return msg, None, why
+
+    def _fresh_rgb(self, msg=None):
+        msg = self.rgb if msg is None else msg
         if msg is None:
             return None, "no_image"
         age = (self.get_clock().now() - Time.from_msg(msg.header.stamp)).nanoseconds / 1e9
@@ -112,7 +152,7 @@ class AppearanceNode(Node):
         if self.detector is None:
             res.reason = "no_detector"
             return res
-        msg, why = self._fresh_rgb()
+        msg, depth_msg, why = self._synced_rgb()  # same-frame depth for the full-body check
         if msg is None:
             res.reason = why
             return res
@@ -129,6 +169,13 @@ class AppearanceNode(Node):
         if not app.valid or (need_all and len(app.valid_parts()) < 2):
             res.reason = "invalid_appearance:" + ",".join(f"{k}={v.reason}" for k, v in app.parts.items())
             return res
+        if self.get_parameter("require_full_body_at_registration").value:
+            body = self._full_body(msg, dets[0].bbox, depth_msg)
+            box = ",".join(str(int(v)) for v in dets[0].bbox)
+            if body != "ok":
+                self.get_logger().warn(f"register {req.delivery_id}: {body} bbox=[{box}] score={dets[0].score:.2f}")
+                res.reason = body
+                return res
         folder = Path(self.get_parameter("reference_dir").value) / req.delivery_id
         path = save_appearance(app, folder / "appearance.json")
         cv2.imwrite(str(folder / "reference.png"), image)
@@ -138,12 +185,38 @@ class AppearanceNode(Node):
         self.get_logger().info(f"registered {req.delivery_id}: parts={app.valid_parts()} -> {path}")
         return res
 
+    def _full_body(self, rgb_msg, bbox, depth_msg=None):
+        """``ok`` if the box spans a standing person from the floor, else the reason (see module doc)."""
+        depth_msg = self.depth if depth_msg is None else depth_msg
+        obs = TargetObservation()
+        self._locate(rgb_msg, bbox, obs, depth_msg)
+        if not obs.valid:
+            return f"body_check_unavailable:{obs.reason}"
+        try:
+            tf = self.tf_buffer.lookup_transform(self.get_parameter("target_frame").value, depth_msg.header.frame_id,
+                                                 Time.from_msg(depth_msg.header.stamp),
+                                                 timeout=Duration(seconds=self.get_parameter("tf_timeout_s").value))
+        except TransformException as exc:
+            return f"body_check_unavailable:tf_unavailable:{exc}"
+        t, q = tf.transform.translation, tf.transform.rotation
+        x, y, z, w = q.x, q.y, q.z, q.w
+        rot = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+               [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+               [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+        k = Intrinsics.from_k(self.info.width, self.info.height, self.info.k)
+        extent = body_extent(bbox, k, (obs.position.x, obs.position.y, obs.position.z), (t.x, t.y, t.z), rot)
+        reason = full_body_reason(extent, self.get_parameter("max_feet_height_m").value,
+                                  self.get_parameter("min_body_height_m").value)
+        if extent.valid:
+            self.get_logger().info(f"register body: feet={extent.bottom_z:.2f}m top={extent.top_z:.2f}m -> {reason}")
+        return reason
+
     def _find(self, req, res):
         res.decision, res.observation.valid = "hold", False
         if self.detector is None:
             res.reason = res.observation.reason = "no_detector"
             return res
-        msg, why = self._fresh_rgb()
+        msg, depth_msg, why = self._synced_rgb()
         if msg is None:
             res.reason = res.observation.reason = why
             return res
@@ -174,8 +247,8 @@ class AppearanceNode(Node):
             obs.reason = result.reason
             return res
         obs.observation_id = result.best.observation_id
-        self._locate(msg, result.best.bbox, obs)
-        self._log_locate(req.delivery_id, msg, result.best.bbox, obs)
+        self._locate(msg, result.best.bbox, obs, depth_msg)
+        self._log_locate(req.delivery_id, msg, result.best.bbox, obs, synced=depth_msg is not None)
         return res
 
     def _camera_pose(self, frame_id):
@@ -188,10 +261,11 @@ class AppearanceNode(Node):
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
         return t.x, t.y, yaw
 
-    def _log_locate(self, delivery_id, rgb_msg, bbox, obs):
+    def _log_locate(self, delivery_id, rgb_msg, bbox, obs, synced=False):
         """Why a MATCH did or did not get a position (depth/TF), with the camera pose at that moment."""
         cam = self._camera_pose(rgb_msg.header.frame_id)
         cam_txt = f"cam=({cam[0]:.2f},{cam[1]:.2f},{cam[2]:.2f}rad)" if cam else "cam=unknown"
+        cam_txt += f" pair={'synced' if synced else 'latest'}"
         box = ",".join(str(int(v)) for v in bbox)
         if obs.valid:
             self.get_logger().info(
@@ -202,8 +276,9 @@ class AppearanceNode(Node):
                 f"locate {delivery_id}: no_position reason={obs.reason} samples={obs.depth_samples} "
                 f"bbox=[{box}] {cam_txt}")
 
-    def _locate(self, rgb_msg, bbox, obs):
-        depth_msg, info = self.depth, self.info
+    def _locate(self, rgb_msg, bbox, obs, depth_msg=None):
+        depth_msg = self.depth if depth_msg is None else depth_msg
+        info = self.info
         if depth_msg is None or info is None:
             obs.reason = "no_depth_or_camera_info"
             return

@@ -93,6 +93,7 @@ class Navigate:
     place: Optional[str] = None   # named place from the locations config
     pose: Any = None              # or an explicit goal (approach)
     purpose: str = ""
+    delay_s: float = 0.0          # wait before sending (retries)
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,9 @@ class MissionConfig:
     observations_per_point: int = 2       # HOLD retries at one point before moving on
     reobserve_delay_s: float = 1.0
     max_nav_retries: int = 1              # per named goal
+    # An immediate resend hit the same busy controller_server ("Timed out while waiting for action
+    # server to acknowledge goal request for follow_path") and failed again in 50 ms (docs/08 2026-11-24).
+    nav_retry_delay_s: float = 2.0
     max_scan_attempts: int = 3            # prescription / bag QR reads
     max_register_attempts: int = 3
     max_approach_attempts: int = 2
@@ -161,7 +165,8 @@ class MissionConfig:
                      "max_register_attempts", "max_approach_attempts"):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be >= 1")
-        if self.max_nav_retries < 0 or self.prep_timeout_s <= 0 or self.prep_poll_s <= 0:
+        if (self.max_nav_retries < 0 or self.nav_retry_delay_s < 0
+                or self.prep_timeout_s <= 0 or self.prep_poll_s <= 0):
             raise ValueError("bad retry/timeout values")
 
 
@@ -213,7 +218,8 @@ class DeliveryMission:
 
     def _renav(self) -> Navigate:
         self._tag += 1
-        return Navigate(self._tag, place=self._nav_place, pose=self._nav_pose, purpose=self._nav_purpose)
+        return Navigate(self._tag, place=self._nav_place, pose=self._nav_pose, purpose=self._nav_purpose,
+                        delay_s=self.config.nav_retry_delay_s)
 
     def _fail(self, reason: str) -> List[Any]:
         cmds: List[Any] = [CancelNavigation()]
@@ -228,7 +234,7 @@ class DeliveryMission:
 
     @staticmethod
     def _not_ready(reason: str) -> bool:
-        return any(k in reason for k in ("no_image", "stale_image", "service_unavailable"))
+        return any(k in reason for k in ("no_image", "stale_image", "service_unavailable", "body_check_unavailable"))
 
     def _wait_sensor(self, reason: str) -> bool:
         """True (and count one retry) while the camera/service may still be starting."""

@@ -3,6 +3,8 @@
 Checks that the committed map/world are in sync with the layout, every named
 location is reachable for a robot disc on the static map, observation points
 see the seats within the camera FOV, and the QR textures decode.
+Camera views are checked for every robot profile in config/robots.yaml
+(camera height, offset, pitch, HFOV and image size come from there).
 """
 import math
 import os
@@ -20,10 +22,35 @@ PKG = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(PKG, "scripts"))
 import generate_world as gw  # noqa: E402
 
-ROBOT_RADIUS = 0.22
-HFOV = 1.047
-CAM_Z = 1.0
-VFOV = 2 * math.atan(math.tan(HFOV / 2) * 480 / 640)
+ROBOT_RADIUS = 0.22  # largest robot (delivery_bot); turtlebot4 is 0.18
+with open(os.path.join(PKG, "config", "robots.yaml"), encoding="utf-8") as _f:
+    ROBOTS = yaml.safe_load(_f)
+
+
+def project(robot_pose, cam, point):
+    """Pixel (u, v) and forward depth of a map point for a camera of a robots.yaml profile.
+
+    robot_pose is (x, y, yaw) of base_link on the floor. Pinhole model with
+    fx = fy = width / (2 tan(hfov / 2)), principal point at the image centre
+    (Gazebo rgbd_camera). Negative pitch looks up (ROS rpy).
+    """
+    x0, y0, yaw = robot_pose
+    ox, oy, oz = cam["xyz"]
+    pitch = cam["rpy"][1]
+    cx = x0 + ox * math.cos(yaw) - oy * math.sin(yaw)
+    cy = y0 + ox * math.sin(yaw) + oy * math.cos(yaw)
+    dx, dy, dz = point[0] - cx, point[1] - cy, point[2] - oz
+    fwd = dx * math.cos(yaw) + dy * math.sin(yaw)
+    left = -dx * math.sin(yaw) + dy * math.cos(yaw)
+    depth = fwd * math.cos(pitch) - dz * math.sin(pitch)
+    up = fwd * math.sin(pitch) + dz * math.cos(pitch)
+    f = cam["width"] / (2 * math.tan(cam["hfov"] / 2))
+    return cam["width"] / 2 - f * left / depth, cam["height"] / 2 - f * up / depth, depth
+
+
+def in_image(cam, uvd):
+    u, v, depth = uvd
+    return depth > 0.1 and 0 <= u <= cam["width"] and 0 <= v <= cam["height"]
 
 
 PASSERBY_HALF_WIDTH = 0.3
@@ -99,47 +126,59 @@ class LayoutChecks:
             with self.subTest(reachable=name):
                 self.assertTrue(seen[self.cell(x, y)], f"{name} unreachable from home")
 
-    def _in_view(self, cam, target_xy, top_z=1.7):
-        cx, cy, yaw = cam
-        dx, dy = target_xy[0] - cx, target_xy[1] - cy
-        d = math.hypot(dx, dy)
-        bearing = math.atan2(dy, dx) - yaw
-        bearing = (bearing + math.pi) % (2 * math.pi) - math.pi
-        half_w = math.atan2(0.21, d)  # mannequin half width
-        horiz = abs(bearing) + half_w <= HFOV / 2
-        vert = math.atan2(CAM_Z, d) <= VFOV / 2 and math.atan2(top_z - CAM_Z, d) <= VFOV / 2
-        return horiz and vert
+    @staticmethod
+    def _in_view(robot_pose, cam, target_xy, top_z=1.7, half_w=0.21):
+        """Whole mannequin (feet to top_z, half width half_w facing the camera) inside the image."""
+        x, y = target_xy
+        dx, dy = x - robot_pose[0], y - robot_pose[1]
+        d = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / d, dx / d  # sideways, perpendicular to the line of sight
+        corners = [(x + s * half_w * nx, y + s * half_w * ny, z) for s in (-1, 1) for z in (0.0, top_z)]
+        return all(in_image(cam, project(robot_pose, cam, c)) for c in corners)
+
+    def _qr_view(self, robot_pose, cam, spec):
+        """Assert all QR corners are in the image and modules are >= 3 px wide."""
+        x, y, z, yaw = spec['pose']
+        half = spec['size'] / 2
+        us = []
+        for side in (-1, 1):
+            for vertical in (-1, 1):
+                corner = (x - math.sin(yaw) * side * half, y + math.cos(yaw) * side * half, z + vertical * half)
+                uvd = project(robot_pose, cam, corner)
+                self.assertTrue(in_image(cam, uvd), f'QR corner outside image: {uvd}')
+                us.append(uvd[0])
+        modules = gw.encode_qr(gw.qr_payload(spec), module_px=1, border_modules=4).shape[1]
+        self.assertGreaterEqual((max(us) - min(us)) / modules, 3, 'QR modules too small')
 
     def test_registration_view(self):
         home = self.layout["locations"]["home"]
         a = self.layout["people"]["patient_a"]["pose"]
-        self.assertTrue(self._in_view(home, a[:2]), "patient_a not fully in view at registration")
-        spec = self.layout["qr_boards"]["qr_prescription"]
-        x, y, z, yaw = spec['pose']
-        cam_x = home[0] + .10 * math.cos(home[2])
-        cam_y = home[1] + .10 * math.sin(home[2])
-        fx = 320 / math.tan(HFOV / 2)
-        projected = []
-        for side in (-1, 1):
-            dx = x - math.sin(yaw) * side * spec['size']/2 - cam_x
-            dy = y + math.cos(yaw) * side * spec['size']/2 - cam_y
-            depth = dx*math.cos(home[2]) + dy*math.sin(home[2])
-            lateral = -dx*math.sin(home[2]) + dy*math.cos(home[2])
-            self.assertGreater(depth, .1)
-            self.assertLessEqual(abs(math.atan2(lateral, depth)), HFOV/2, 'QR corner outside image')
-            for vertical in (-1, 1):
-                self.assertLessEqual(abs(math.atan2(z+vertical*spec['size']/2-CAM_Z, depth)), VFOV/2)
-            projected.append(fx*lateral/depth)
-        modules = gw.encode_qr(gw.qr_payload(spec), module_px=1, border_modules=4).shape[1]
-        self.assertGreaterEqual(abs(projected[1]-projected[0])/modules, 3, 'QR modules too small')
+        for robot, profile in ROBOTS.items():
+            with self.subTest(robot=robot):
+                cam = profile["camera"]
+                self.assertTrue(self._in_view(home, cam, a[:2]), "patient_a not fully in view at registration")
+                self._qr_view(home, cam, self.layout["qr_boards"]["qr_prescription"])
+
+    def test_pharmacy_bag_qr_view(self):
+        for robot, profile in ROBOTS.items():
+            with self.subTest(robot=robot):
+                self._qr_view(self.layout["locations"]["pharmacy"], profile["camera"],
+                              self.layout["qr_boards"]["qr_bag"])
 
     def test_every_seat_seen_from_some_observation_point(self):
         people = self.layout["people"]
         seats = [people["patient_a"]["seat"][:2]] + [p["pose"][:2] for k, p in people.items() if k != "patient_a"]
         obs = [v for k, v in self.layout["locations"].items() if k.startswith("obs_")]
-        for seat in seats:
-            with self.subTest(seat=seat):
-                self.assertTrue(any(self._in_view(o, seat) for o in obs))
+        for robot, profile in ROBOTS.items():
+            for seat in seats:
+                with self.subTest(robot=robot, seat=seat):
+                    self.assertTrue(any(self._in_view(o, profile["camera"], seat) for o in obs))
+
+    def test_whole_person_in_view_at_verify_standoff(self):
+        """mission_node re-verifies the target from verify_standoff (2.5 m) facing the person."""
+        for robot, profile in ROBOTS.items():
+            with self.subTest(robot=robot):
+                self.assertTrue(self._in_view((0.0, 0.0, 0.0), profile["camera"], (2.5, 0.0)))
 
     def test_qr_textures_decode(self):
         for name, spec in self.layout["qr_boards"].items():
@@ -181,6 +220,10 @@ PERSON_HALF_WIDTH = 0.21
 
 class ReobserveLayoutTests(LayoutChecks, unittest.TestCase):
     LAYOUT_FILE = "hospital_reobserve_layout.yaml"
+    # The scene was designed and measured on the server with delivery_bot (camera 1.0 m high, level).
+    # turtlebot4 (camera 0.24 m, pitched up) is not covered by this scene.
+    CAM = ROBOTS["delivery_bot"]["camera"]
+    CAM_Z = CAM["xyz"][2]
 
     def test_public_models_replace_primitive_people_and_furniture(self):
         world = gw.world_sdf(self.layout)
@@ -191,7 +234,8 @@ class ReobserveLayoutTests(LayoutChecks, unittest.TestCase):
 
     def _camera(self, name):
         x, y, yaw = self.layout["locations"][name]
-        return x + 0.10 * math.cos(yaw), y + 0.10 * math.sin(yaw), yaw
+        off = self.CAM["xyz"][0]
+        return x + off * math.cos(yaw), y + off * math.sin(yaw), yaw
 
     def _people(self):
         people = self.layout["people"]
@@ -210,17 +254,19 @@ class ReobserveLayoutTests(LayoutChecks, unittest.TestCase):
 
     def test_front_view_hides_both_lower_bodies(self):
         cam = self._camera("reobserve_front")
+        pose = self.layout["locations"]["reobserve_front"]
         x1, _, x2, _, height = self.layout["partitions"]["reobserve_screen"]
         for who, person in self._people().items():
             with self.subTest(person=who):
                 t, x = self._screen_crossing(cam, person)
                 self.assertTrue(0 < t < 1 and x1 <= x <= x2, "screen not between camera and person")
-                shadow = CAM_Z - (CAM_Z - height) / t   # sight line over the screen top at the person
+                shadow = self.CAM_Z - (self.CAM_Z - height) / t   # sight line over the screen top at the person
                 self.assertGreaterEqual(shadow, TROUSERS_Z[1], "trousers visible above the screen")
-                self.assertTrue(self._in_view(cam, person))
+                self.assertTrue(self._in_view(pose, self.CAM, person))
 
     def test_side_view_shows_target_lower_body(self):
         cam = self._camera("reobserve_side")
+        pose = self.layout["locations"]["reobserve_side"]
         x1, _, x2, _, _ = self.layout["partitions"]["reobserve_screen"]
         people = self._people()
         for dx in (-PERSON_HALF_WIDTH, 0.0, PERSON_HALF_WIDTH):
@@ -228,7 +274,7 @@ class ReobserveLayoutTests(LayoutChecks, unittest.TestCase):
             self.assertFalse(0 < t < 1 and x1 <= x <= x2, f"screen hides target trousers (offset {dx})")
         for who, person in people.items():
             with self.subTest(person=who):
-                self.assertTrue(self._in_view(cam, person))
+                self.assertTrue(self._in_view(pose, self.CAM, person))
         gap = abs(self._bearing(cam, people["target"]) - self._bearing(cam, people["lookalike"]))
         halves = sum(math.atan2(PERSON_HALF_WIDTH, math.dist(cam[:2], p)) for p in people.values())
         self.assertGreater(gap, halves, "people overlap in the side view")
