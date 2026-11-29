@@ -48,3 +48,4 @@ assets/cache/
 ros2_ws/src/hospital_sim/models/public_assets/
 /results/nav/
 /results/search/
+/results/demo/

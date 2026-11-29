@@ -13,6 +13,9 @@
 # - 같은 서버에서 다른 시뮬레이션이 돌면 /scan·/tf·/clock이 섞여 Nav2가 깨진다(2026-11-22 확인).
 #   그래서 기본으로 ROS_DOMAIN_ID와 GZ_PARTITION을 이 실행 전용 값으로 바꾼다. ISOLATE=0이면 끈다.
 #   격리 중에는 다른 터미널의 ros2 명령으로 토픽이 보이지 않는다. 볼 때는 같은 값을 export한다(launch 직후 출력).
+# - 실패 주입: PRE_START_HOOK / POST_START_HOOK에 셸 명령을 주면 /delivery/start 직전·직후에 같은
+#   ROS_DOMAIN_ID에서 실행하고 출력은 hook.log에 남긴다(scripts/sim/demo_harness.py의 late_nav2 시나리오).
+# - 반복 실행은 scripts/sim/demo_harness.py를 쓴다(회차별 CSV와 요약).
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -54,6 +57,8 @@ cleanup() {
   kill -INT -- "-$LP" 2>/dev/null; sleep 15
   kill -TERM -- "-$LP" 2>/dev/null; sleep 5
   kill -KILL -- "-$LP" 2>/dev/null
+  # 격리 도메인마다 ros2 CLI가 띄운 daemon이 남는다(10회 반복에 10개, 2026-11-23).
+  [ "${ISOLATE:-1}" = 1 ] && timeout 10 ros2 daemon stop > /dev/null 2>&1
   echo "남은 프로세스(그룹 $LP): $(pgrep -g "$LP" | wc -l)"
 }
 trap cleanup EXIT
@@ -71,8 +76,16 @@ fi
 ros2 topic echo --qos-durability transient_local --qos-reliability reliable \
   /delivery/status delivery_interfaces/msg/DeliveryStatus > "$OUT/status.log" 2>&1 &
 EP=$!
+if [ -n "${PRE_START_HOOK:-}" ]; then
+  echo "== pre-start: $PRE_START_HOOK" >> "$OUT/hook.log"
+  bash -c "$PRE_START_HOOK" >> "$OUT/hook.log" 2>&1
+fi
 timeout 30 ros2 service call /delivery/start std_srvs/srv/Trigger > "$OUT/start.log" 2>&1
 tail -1 "$OUT/start.log"
+if [ -n "${POST_START_HOOK:-}" ]; then
+  echo "== post-start: $POST_START_HOOK" >> "$OUT/hook.log"
+  bash -c "$POST_START_HOOK" >> "$OUT/hook.log" 2>&1
+fi
 
 START=$SECONDS
 while [ $((SECONDS - START)) -lt "$TIMEOUT" ]; do
