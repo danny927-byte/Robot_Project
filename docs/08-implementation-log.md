@@ -1006,3 +1006,32 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 - 미션: `partial_body`는 등록 시도 횟수(기본 3회)를 쓰며 다시 관찰한다. 깊이·TF가 아직 없는 `body_check_unavailable`은 카메라 준비 대기와 같이 시도 횟수를 쓰지 않고 기다린다.
 - 테스트: `target_navigation` 17개(전신·상반신 상자를 delivery_bot·TB4 카메라, 2.5·3 m, 회전한 카메라로 확인), `delivery_mission` 38개, `patient_perception` 29개, `hospital_sim` 32개 통과.
 - 서버에서 볼 것: delivery_bot 소형·로비 등록이 그대로 통과하는지(`register body` 로그의 발·머리 높이), TB4 로비에서 `partial_body`로 거부되는지, 그리고 (2) 등록 자세 조정.
+
+**서버 확인: 등록 전신 검사와 로비 접수 위치 (2026-11-30, 이 브랜치, 워크트리에서 격리 실행)**
+
+조건: 다른 시뮬레이션 없음(시작 시 load 1.05), `run_delivery_demo.sh` 기본 격리, RPP, `yolo26n.onnx`. `aa03596` 위에서 빌드, 테스트 `target_navigation` 17, `patient_perception` 29, `delivery_mission` 38, `hospital_sim` 33개 통과.
+
+1. 전신 검사 회귀(`aa03596`, 레이아웃 변경 전)
+   - `delivery_bot` 소형: `done`, 처방 QR → 인계 132 s. `register body: feet=-0.03m top=1.74m -> ok`. obs_2 MATCH 0.892, 재확인 0.898, `locate` 2회 `ok`. 복귀 37.0 s(0.12 m).
+   - `delivery_bot` 로비: `done`, 177 s. `feet=-0.03m top=1.74m -> ok`. MATCH 0.882, 0.876, `locate` 2회 `ok`. 복귀 52.2 s(0.08 m).
+   - TB4 로비: 상반신 상자 [288,143,401,277](0.71)가 `partial_body:feet=1.10m,height=0.65m`로 3회 거부돼 `failed appearance_registration_failed:partial_body…`. 잘못된 기준 외형은 저장하지 않는다. 등록 중 `body_check_unavailable:rgb_depth_not_synchronized`가 2번 나왔지만 시도 횟수 없이 기다렸다.
+2. TB4가 로비에서 전신을 잡게 하기
+   - 카메라 기울기(로봇별): 0.25–0.35 rad를 두 월드에서 보았다. 로비 전신 상자는 0.30(0.86)에서만 나오고 0.27·0.28·0.32는 상반신, 처방 QR은 0.25 말고는 소형 월드에서 판독되지 않았다(QR 무늬 앨리어싱). 기울기는 결과가 들쭉날쭉해서 쓰지 않았다.
+   - 로봇 등록 자세: 출발점에서 옆으로 옮기면 QR이 화면 밖이나 사람 앞에 가려져 판독이 대부분 실패했다.
+   - 환자 A 접수 위치(로비 레이아웃만): 출발점·QR·기울기는 그대로 두고 `set_pose`로 환자 A를 옮겨 두 로봇에서 YOLO(임계 0.4)와 전신 검사(`body_extent`, 발 ≤ 0.3 m, 키 ≥ 1.2 m), 처방 QR을 보았다. 원래 (4.0, 3.2)는 다리 뒤에 접수 데스크가 겹친다. (3.6–3.8, 3.6–3.8) 0.1 m 격자 9곳 모두 두 로봇 전신 1개, 전신 검사 통과, QR 판독(TB4 0.83–0.90, `delivery_bot` 0.88–0.91). 가운데 (3.7, 3.7)로 옮겼다(`hospital_lobby_layout.yaml`, `generate_world.py`로 월드 재생성). (3.45, 3.65) 근처도 검출은 됐지만 `test_layout.py`에서 `delivery_bot` 발이 화면 아래 끝(476/480 px)이라 실패해 버렸다. 소형 월드·`delivery_bot` 기본값·로봇 설정은 바꾸지 않았다. `test_layout.py`는 두 로봇·두 레이아웃 모두 통과(33개).
+3. 변경 뒤 전체 배송 (모두 `done virtual_handover`, "Failed to make progress" 0회, 처방·봉투 QR 각 1회에 판독)
+
+   | 실행 | QR → 인계 | 등록 상자 / 몸 높이 | obs MATCH → 재확인 MATCH | `locate` | 복귀 |
+   |---|---|---|---|---|---|
+   | TB4 로비 1 | 178 s | [151,109,280,559] / 발 -0.04, 위 1.74 m | 0.857 → 0.871 | 2/2 ok | 52.7 s, 0.07 m |
+   | TB4 로비 2 | 180 s | 같음 / 발 -0.04, 위 1.74 m | 0.851 → 0.877 | 2/2 ok | 52.4 s, 0.11 m |
+   | TB4 소형 | 145 s | [286,142,401,540] / 발 -0.00, 위 1.74 m | 0.792 → 0.881(no_position) → 0.711 → 0.879 | 3/4 ok | 37.1 s, 0.13 m |
+   | `delivery_bot` 로비 | 191 s | [100,74,211,469] / 발 -0.03, 위 1.74 m | 0.882 → 0.879(no_position) → 0.824/0.883 | 3/5 ok | 52.6 s, 0.14 m |
+
+   - 재확인 `no_position` 2회는 모두 `rgb_depth_not_synchronized`다. 이 브랜치에는 `fix/verify-no-position`(같은 프레임 RGB·깊이 쌍)이 없어서 생긴 기존 문제이고, 관찰 지점으로 돌아가 다시 확인해 끝났다.
+
+**남은 것**
+
+- 로비 TB4 2회, 소형 1회만 실행했다. MPPI/DWB는 하지 않았다.
+- `fix/verify-no-position` 병합 뒤 `rgb_depth_not_synchronized` 재확인 실패가 사라지는지.
+- TB4 기울기를 바꾸면 처방 QR이 앨리어싱으로 판독되지 않는 문제(이번에는 기울기를 바꾸지 않아 영향 없음).
