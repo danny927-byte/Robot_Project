@@ -2,7 +2,7 @@
 
 병원 안에서 로봇이 약을 받아 환자에게 전달하는 과정을 Gazebo로 실험하는 ROS 2 프로젝트입니다. 목표는 **약봉투를 확인하고, 목적지까지 이동하고, 환자를 다시 찾아 가상 인계하는 흐름**을 만드는 것입니다. 환자의 옷 특징은 사람을 다시 찾는 단서로 쓰며, QR이나 시뮬레이터의 정답 ID만으로 사람을 찾았다고 처리하지 않습니다.
 
-현재의 병원 대기실 왕복 설계는 [기존 계획서](docs/06-project-proposal.md)에 있습니다. 교수님 피드백에 따른 코로나 환자·방 ID 중심의 작은 시나리오는 아직 설계와 코드에 확정 반영되지 않았습니다. 이 저장소는 실제 환자에게 약을 조제하거나 투약하는 시스템이 아닙니다.
+병원 대기실 왕복 설계는 [계획서](docs/06-project-proposal.md)에 있습니다. 교수님 피드백 뒤에도 최종 시연은 이 **대기실 재탐색 시나리오**로 유지하기로 했습니다(방 ID 중심 시나리오는 채택하지 않음). 이 저장소는 실제 환자에게 약을 조제하거나 투약하는 시스템이 아닙니다.
 
 ## 지금 어디까지 됐나요?
 
@@ -10,8 +10,8 @@
 | --- | --- |
 | 의복 특징 비교 | 합성 데이터에서 상의 단독과 상·하의를 비교했고, Gazebo에서 외형 등록과 대기실 재매칭을 확인했습니다. |
 | 카메라 시험 | Linux 서버에서 RGB-D 렌더링과 토픽 주기를 측정했고, Gazebo 영상에서 CPU 사람 검출을 확인했습니다. |
-| 전체 배송 | RPP로 처방 QR → 가상 약국 → 봉투 대조 → 대기실 재매칭 → 접근 → 가상 인계 → 복귀를 서버에서 반복했습니다. 10회 중 9회 성공했고, Nav2 관리자 멈춤에 대비해 감시 노드를 추가했습니다. 봉투 불일치, 대상 미발견, 준비 시간 초과, 진행 중 취소 뒤 복귀도 서버에서 시연했습니다. |
-| Nav2 제어기 비교 | RPP와 MPPI를 5바퀴씩 측정했습니다. 둘 다 15/15 도착, 바퀴당 108.2 s / 109.7 s이고 MPPI가 목표에 더 정확히 멈춥니다(위치 오차 약 0.05 m vs 0.13 m). MPPI가 목표 앞에서 멈추던 문제는 설정으로 고쳤습니다. [실험 실행 순서](scripts/sim/README.md) |
+| 전체 배송 | 처방 QR → 가상 약국 → 봉투 대조 → 대기실 재매칭 → 접근 → 가상 인계 → 출발점 복귀가 서버에서 동작합니다. 작은 월드 RPP 10회 중 9회 성공(실패 1회는 늦게 켜진 Nav2에 바로 보낸 목표가 거부된 것으로, 이후 수정). 로비형 월드에서는 재확인 `no_position` 수정 뒤 16회(RPP 8, MPPI 8) 모두 출발점 복귀까지 성공했습니다. 봉투 불일치·대상 미발견·조제 시간 초과·진행 중 취소 뒤 복귀 실패 경로도 시연했습니다. |
+| Nav2 제어기 비교 | RPP와 MPPI를 5바퀴씩 측정했습니다. 둘 다 15/15 도착, 바퀴당 108.2 s / 109.7 s이고 MPPI가 목표에 더 정확히 멈춥니다(위치 오차 약 0.05 m vs 0.10–0.14 m). MPPI가 목표 앞에서 멈추던 문제는 설정으로 고쳤습니다. DWB는 비교에서 제외했습니다. [실험 실행 순서](scripts/sim/README.md) |
 
 피드백용 요약은 [진행 요약](docs/09-feedback-summary.md), 서버 측정값과 미확인 항목은 [구현 기록](docs/08-implementation-log.md)에 있습니다. 기록상 시험 서버는 Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic이며, 카메라 렌더링에는 `LIBGL_ALWAYS_SOFTWARE=1`과 로그인된 서버 화면(`DISPLAY=:0`)을 사용했습니다.
 
@@ -30,7 +30,7 @@ export DISPLAY=:0
 ros2 launch hospital_sim camera_test.launch.py
 ```
 
-이 명령은 **고정 카메라 시험 장면**을 실행합니다. 로봇 배송 데모 명령은 아닙니다. 카메라 주기와 깊이값을 다시 측정하려면 다른 터미널에서 ROS 환경을 설정한 뒤 저장소 루트에서 `bash scripts/measure_camera_test.sh`를 실행하세요. 측정 결과는 Git에서 제외된 `data/runtime/camera_test/`에 저장됩니다. 서버에 로그인된 그래픽 세션이 없다면 카메라 렌더링이 작동하지 않을 수 있습니다. 자세한 제약과 실행 설명은 [hospital_sim 안내](ros2_ws/src/hospital_sim/README.md)를 보세요.
+이 명령은 **고정 카메라 시험 장면**을 실행합니다. 전체 배송 데모는 `ros2_ws`에서 `colcon build` 뒤 저장소 루트에서 `bash scripts/sim/run_delivery_demo.sh layout:=hospital_lobby_layout.yaml controller:=rpp`로 1회 실행하며, 결과는 `data/runtime/demo/<시각>/`에 남습니다. 카메라 주기와 깊이값을 다시 측정하려면 다른 터미널에서 ROS 환경을 설정한 뒤 저장소 루트에서 `bash scripts/measure_camera_test.sh`를 실행하세요. 측정 결과는 Git에서 제외된 `data/runtime/camera_test/`에 저장됩니다. 서버에 로그인된 그래픽 세션이 없다면 카메라 렌더링이 작동하지 않을 수 있습니다. 자세한 제약과 실행 설명은 [hospital_sim 안내](ros2_ws/src/hospital_sim/README.md)를 보세요.
 
 Mac에서는 코드를 편집하고 Git을 관리하며, ROS 2·Gazebo 빌드와 실행은 Linux 서버에서 합니다. 연결 방법은 [Mac 원격 작업](docs/01-mac-remote.md), 브랜치와 PR 사용법은 [Git 작업 방식](docs/02-git-workflow.md)을 참고하세요.
 
@@ -48,8 +48,8 @@ Mac에서는 코드를 편집하고 Git을 관리하며, ROS 2·Gazebo 빌드와
 
 ## 다음 작업
 
-1. Nav2 관리자의 실제 응답 유실 상황에서 TF 대기 수정이 배송 실패를 줄이는지 확인합니다.
+1. 재확인 `no_position` 수정(같은 프레임 RGB·깊이 짝, TF 수신 스레드)과 주행 목표 수락 시간 100 ms가 실패를 줄이는지 반복 실행으로 확인합니다. 수정 뒤 6회에서는 0건이지만 횟수가 적습니다([구현 기록](docs/08-implementation-log.md) 2026-11-27~28).
 2. MPPI 전체 배송을 반복하고 제어 연산 시간을 측정합니다.
-3. 교수님 피드백에 따른 방 ID 중심 시나리오의 범위를 확정합니다.
+3. 교수님 피드백 반영(계획 단계, 아직 구현 없음): VLM·SAM 2로 후보 선택을 개선하는 실험, QR을 읽을 때마다 바뀌는 화면, 처방 정보로 복용 기간·주의사항을 안내하는 LLM 설명 기능.
 
 [아키텍처](docs/architecture.md) · [개발 로드맵](docs/04-roadmap.md) · [프로젝트 계획서](docs/06-project-proposal.md) · [Claude Code 인계서](docs/07-claude-code-handoff.md) · [구현 기록](docs/08-implementation-log.md)
