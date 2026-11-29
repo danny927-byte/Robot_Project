@@ -937,6 +937,8 @@ locate …: ok pos=(5.40,10.79) depth=2.44m samples=4356 bbox=[160,71,276,474] c
 
 TurtleBot 3 대신 TurtleBot 4를 고른 이유: OAK-D(RGB-D)가 기본 센서이고 ROS 2 Jazzy·Gazebo Harmonic 공식 시뮬레이터가 있다. 기존 `delivery_bot`은 기본값으로 두고 `robot:=turtlebot4`를 추가했다. 자세한 표와 설치 방법은 `ros2_ws/src/hospital_sim/README.md` "로봇 선택".
 
+**현재 상태 (2026-11-30 기준 요약)**: 서버에서 스폰 자세, DiffDrive 속도 한계, 800x600 렌더링 주기(8.3 Hz)와 RTF(0.97), 카메라 TF, 낮은 시점의 사람 검출·QR 판독·`locate`, Nav2(RPP) 주행을 확인했다. 수정 뒤 TB4 로비 2회, TB4 소형 1회, `delivery_bot` 로비 1회 전체 배송이 모두 `done`이다. 남은 것은 이 절 맨 아래 "남은 것"에 있다(MPPI/DWB, `fix/verify-no-position` 병합 뒤 재확인, 기울기 변경 시 QR 앨리어싱). 아래 중간 단계의 "미검증"·"남은 것"은 작성 당시 기록이다.
+
 **구현**
 
 - `hospital_sim/config/robots.yaml`: 로봇 프로필(모델, 브리지, Nav2 덮어쓰기, `footprint_radius`, 라이다·카메라 자세). `hospital.launch.py`·`nav2.launch.py`·`delivery_demo.launch.py`에 `robot` 인자(`delivery_bot`|`turtlebot4`, 기본 `delivery_bot`)를 추가했다. 기본 실행의 스폰·브리지·TF 값은 이전과 같다.
@@ -950,7 +952,7 @@ TurtleBot 3 대신 TurtleBot 4를 고른 이유: OAK-D(RGB-D)가 기본 센서�
 - `hospital_sim` 테스트 32개 통과, 1개 건너뜀(기존). 새 `test_robots.py`: 프로필 ↔ SDF 센서 자세·프레임·영상 크기, 브리지 ROS 토픽 집합, `/tf` 원천, AMCL 범위, Nav2 반지름 ≥ 몸체. `test_layout.py`의 시야 검사를 카메라 기울기까지 넣은 핀홀 투영으로 바꾸고 로봇마다 실행한다(등록 QR·사람, 약 봉투 QR, 관찰 지점 좌석, 2.5 m 재확인 전신). TurtleBot 4 카메라를 수평으로 두거나 640x480으로 바꾸면 이 검사가 실패하는 것을 확인했다.
 - 세 launch 파일의 `robot` 처리(스폰 이름·SDF, 브리지 파일, 고정 TF, Nav2 덮어쓰기, `footprint_radius`, 잘못된 이름 오류)를 ROS 모듈 대역으로 실행해 확인했다. 실제 `ros2 launch`는 실행하지 않았다.
 
-**서버에서 확인할 것 (미검증)**
+**서버에서 확인할 것 (작성 당시 계획, 결과는 아래 "서버 확인 (2026-11-28)")**
 
 ```bash
 source /opt/ros/jazzy/setup.bash && cd ros2_ws && colcon build --packages-up-to hospital_bringup && source install/setup.bash && cd ..
@@ -992,12 +994,12 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
   - 원인: 등록 때 저장한 기준 외형이 상반신만이다. 로비 접수 화면에서 `yolo26n`이 환자 A를 상반신 상자 [288, 143, 401, 277] 점수 0.71로 내고, 전신 상자 [280, 144, 402, 536]은 0.12로 임계값(0.4) 아래다(`drop_contained`와 무관). 그래서 기준 `upper` 영역이 얼굴, `lower` 영역이 상의가 됐다. 같은 TB4 시점의 소형 월드 등록 화면은 전신 상자 0.80이 나온다. 낮은 시점(0.24 m)에서 올려다볼 때 다리 뒤에 접수 데스크·의자가 겹치는 것이 차이로 보인다(`delivery_bot` 로비 등록은 전신 0.63).
   - 등록은 `require_all_parts_at_registration`만 보므로 상반신 상자에서도 두 영역이 "유효"로 통과한다. 이 브랜치에서는 고치지 않았다.
 
-**남은 것**
+**남은 것 (2026-11-28 당시, 아래 2026-11-29·30 절에서 해결)**
 
 - TB4 로비 등록: 전신이 아닌 상자를 등록에서 거부하고 다시 관찰하는 검사(예: 상자 아래 끝이 바닥 근처인지, 세로/가로 비)와, 로비에서 TB4로 전신이 잡히는 등록 자세(거리·카메라 기울기) 중 무엇으로 갈지 결정이 필요하다. 로비 1회만 실행했다.
 - 로비 TB4 데모 재시도는 위 결정 뒤. MPPI/DWB 비교는 하지 않았다.
 
-**등록 전신 검사 (2026-11-29, 클라우드에서 구현, 서버 미검증)**
+**등록 전신 검사 (2026-11-29, 클라우드에서 구현, 서버 확인은 아래 2026-11-30 절)**
 
 로비 TB4 2차 실패(`target_not_found:below_min_score`)의 원인은 등록 때 상반신 상자만 저장된 것이었다. 사용자 결정에 따라 (1) 상반신만 잡힌 상자는 등록에서 거부하고 다시 관찰하며, (2) 로비에서 TB4가 전신을 잡도록 등록 자세를 바꾼다. 이번에 (1)을 넣었고, (2)는 서버 화면을 보고 정한다.
 
