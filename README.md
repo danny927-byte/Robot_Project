@@ -2,7 +2,7 @@
 
 병원 안에서 로봇이 약을 받아 환자에게 전달하는 과정을 Gazebo로 실험하는 ROS 2 프로젝트입니다. 목표는 **약봉투를 확인하고, 목적지까지 이동하고, 환자를 다시 찾아 가상 인계하는 흐름**을 만드는 것입니다. 환자의 옷 특징은 사람을 다시 찾는 단서로 쓰며, QR이나 시뮬레이터의 정답 ID만으로 사람을 찾았다고 처리하지 않습니다.
 
-병원 대기실 왕복 설계는 [계획서](docs/06-project-proposal.md)에 있습니다. 교수님 피드백 뒤에도 최종 시연은 이 **대기실 재탐색 시나리오**로 유지하기로 했습니다(방 ID 중심 시나리오는 채택하지 않음). 이 저장소는 실제 환자에게 약을 조제하거나 투약하는 시스템이 아닙니다.
+병원 대기실 왕복 설계는 [계획서](docs/06-project-proposal.md)에 있습니다. 교수님 피드백 뒤에도 최종 시연은 이 **대기실 재탐색 시나리오**로 유지하기로 했습니다(방 ID 중심 시나리오는 채택하지 않음). 피드백 뒤의 최종 시연 흐름과 VLM·SAM 2 실험, 복약 안내 계획은 [최종 시나리오](docs/10-final-scenario.md)에 정리했습니다. 이 저장소는 실제 환자에게 약을 조제하거나 투약하는 시스템이 아닙니다.
 
 ## 지금 어디까지 됐나요?
 
@@ -52,4 +52,4 @@ Mac에서는 코드를 편집하고 Git을 관리하며, ROS 2·Gazebo 빌드와
 2. MPPI 전체 배송을 반복하고 제어 연산 시간을 측정합니다.
 3. 교수님 피드백 반영(계획 단계, 아직 구현 없음): VLM·SAM 2로 후보 선택을 개선하는 실험, QR을 읽을 때마다 바뀌는 화면, 처방 정보로 복용 기간·주의사항을 안내하는 LLM 설명 기능.
 
-[아키텍처](docs/architecture.md) · [개발 로드맵](docs/04-roadmap.md) · [프로젝트 계획서](docs/06-project-proposal.md) · [Claude Code 인계서](docs/07-claude-code-handoff.md) · [구현 기록](docs/08-implementation-log.md)
+[최종 시나리오](docs/10-final-scenario.md) · [아키텍처](docs/architecture.md) · [개발 로드맵](docs/04-roadmap.md) · [프로젝트 계획서](docs/06-project-proposal.md) · [Claude Code 인계서](docs/07-claude-code-handoff.md) · [구현 기록](docs/08-implementation-log.md)
