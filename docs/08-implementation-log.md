@@ -974,3 +974,31 @@ locate …: ok pos=(5.40,10.79) depth=2.44m samples=4356 bbox=[160,71,276,474] c
 - 원인 2 수정의 효과는 6회(위치 계산 12번)뿐이다. 수정 전 TF 실패는 위치 계산 약 20번에 1번이라 횟수로는 아직 입증되지 않았다.
 - 원인 3: 목표 수락 시간 초과가 원래 약 30회에 1회라 16회 무발생으로는 효과를 말할 수 없다. 2 s 뒤 재시도 경로는 서버에서 실행되지 않았다(단위 테스트만).
 - 짝이 맞는 프레임이 없을 때(`pair=latest`)는 16회에서 나오지 않았다.
+
+## 전체 배송 반복·실패 주입 하네스 — 2026-11-30
+
+2026-11-23 측정의 반복 실행·진단 스크립트가 Git 제외 경로(`data/runtime/tools`, `/tmp`)에 흩어져 있었다(재부팅으로 `/tmp`가 지워짐, 회차마다 기동 대기가 달랐음, 결과를 launch 로그에서 손으로 뽑음). 이를 `scripts/sim`에 정리했다. 사용법은 `scripts/sim/README.md`.
+
+- `demo_harness.py`: 시나리오(`normal`, `mppi`, `coverage_cost`, `prep_timeout`, `late_nav2`)를 N회씩 `run_delivery_demo.sh`로 차례로 실행하고 `results/demo/<타임스탬프>/`(Git 제외)에 `runs.csv`(회차마다 저장)와 `summary.md`(기대 결과 횟수, 미션·복귀 시간, Nav2 시작 문제, 외형 점수, 기대와 다른 실행)를 만든다. `--parse-only`로 기존 실행 폴더를 다시 요약한다.
+- `demo_log_parse.py`: 실행 폴더 → 기록 한 줄(ROS 불필요). 종료 후 정리 단계의 프로세스 종료(gz -11 등)는 실패로 세지 않는다.
+- `inject_nav2.py`: 주행 그룹 `reset`(수명주기 관리자 RESET)과 `direct-up`(감시 노드처럼 configure→activate 바로).
+- `run_delivery_demo.sh`: `PRE_START_HOOK`·`POST_START_HOOK`(시작 직전·직후 같은 도메인에서 실행, `hook.log`), 정리 때 격리 도메인의 `ros2 daemon stop`.
+
+**확인**
+
+- 단위 테스트: `pytest scripts/sim` 9 passed(새 `test_demo_log_parse.py` 6개 포함).
+- `--parse-only`로 2026-11-23 RPP 10회 폴더를 다시 요약: 9/10, 실패 `nav_failed:pharmacy:status=6` 1회, 응답 유실 3회(`controller_server`, `map_server`), "Initial robot pose is not available" 3회, 미션 130.7–151.8 s, 복귀 36.4–37.4 s. 앞 절의 손 분석과 같다.
+- 서버 Gazebo(`main` 058419e + 이 변경, colcon build 후, `demo_harness.py normal prep_timeout late_nav2 --runs 1`):
+
+| 시나리오 | 결과 | 미션 | 출발점 복귀 | 비고 |
+|---|---|---|---|---|
+| `normal` | `done virtual_handover` (기대대로) | 130.8 s | 성공 37.0 s, 0.056 m | obs_1 HOLD 0.188 → obs_2 MATCH 0.895·0.896 |
+| `prep_timeout` | `failed preparation_timeout` (기대대로) | 81.6 s | 성공 54.3 s, 0.120 m | |
+| `late_nav2` | `done virtual_handover` (기대대로) | 147.6 s | 성공 37.0 s, 0.094 m | 주입 `reset`·`direct-up` 모두 success, 미션 "settling 3.0 s", 위치 TF 오류 0회 |
+
+- 실행당 실제 시간 209–258 s. 세 실행의 `ros2 daemon`은 정리됐다(남은 daemon 7개는 이 실행 전 00:40–01:36에 다른 도메인으로 시작된 것).
+
+**미확인**
+
+- `mppi`·`coverage_cost` 시나리오는 이번에 하네스로 돌리지 않았다(launch 인자만 다르고 같은 경로).
+- 로그 문구가 바뀌면 파서가 조용히 빈 값을 낼 수 있다(`state=unknown`·notes로 드러나게 했지만 필드별 검사는 없음).
