@@ -55,6 +55,8 @@ class FeatureConfig:
     hue_bins: int = 18          # OpenCV hue range is [0, 180)
     sat_bins: int = 4           # over [chroma_s_min, 256)
     val_bins: int = 2           # achromatic pixels, over [0, 256): dark / light (docs/08 2026-11-22)
+    chroma_val_bins: int = 1    # brightness bins for chromatic pixels, over [chroma_v_min, 256). 1 = hue x sat only
+                                # (dark green and green fall in the same bins: docs/08 2026-12-01)
     chroma_s_min: int = 50      # S >= this AND V >= chroma_v_min -> chromatic
     chroma_v_min: int = 40
     morph_kernel: int = 3       # odd size for open/close on the chroma mask, 0 = off
@@ -72,8 +74,8 @@ class FeatureConfig:
             region.validate(name)
         if self.hue_bins <= 0 or 180 % self.hue_bins != 0:
             raise ValueError("hue_bins must be a positive divisor of 180")
-        if self.sat_bins <= 0 or self.val_bins <= 0:
-            raise ValueError("sat_bins and val_bins must be positive")
+        if self.sat_bins <= 0 or self.val_bins <= 0 or self.chroma_val_bins <= 0:
+            raise ValueError("sat_bins, val_bins and chroma_val_bins must be positive")
         if not (0 <= self.chroma_s_min < 256 and 0 <= self.chroma_v_min < 256):
             raise ValueError("chroma thresholds must be in [0, 255]")
         if self.morph_kernel < 0 or (self.morph_kernel and self.morph_kernel % 2 == 0):
@@ -87,6 +89,8 @@ class FeatureConfig:
     def version(self) -> str:
         """``<name>/<12-hex fingerprint of all extraction parameters>``."""
         payload = asdict(self)
+        if payload["chroma_val_bins"] == 1:   # added later: the default keeps earlier fingerprints valid
+            del payload["chroma_val_bins"]
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
         return f"{self.name}/{digest}"
