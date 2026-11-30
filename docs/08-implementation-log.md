@@ -1242,3 +1242,50 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 - 전체 배송(2.5 m 재확인 포함)에서의 오인계. 이번 수치는 한 번의 판정 단위다.
 - 조명 변화, 가림, 앉은 자세, TurtleBot 4 카메라 높이, 로비 월드.
 - OSNet ONNX 출력을 torch 원본과 비교하지 않았다. 다른 OSNet 가중치(x1.0, AIN), VLM.
+
+## HSV 판정 규칙 강화와 재식별 장면 전체 배송 — 2026-11-30
+
+브랜치 `claude/project-thread-58ohc1`. 이 절의 숫자는 모두 아래 원본 파일에서 옮겼다.
+
+- 오프라인: `data/runtime/reid/full-20261130/eval/summary.md`, 프레임별 `frames.csv`(고른 사람의 옷 자산·부위 점수 포함). 명령 `python3 scripts/sim/reid_offline_eval.py data/runtime/reid/full-20261130 --extra-match legacy_0p6=scripts/sim/reid_rules/legacy_0p6.yaml`
+- 전체 배송: `results/demo/reid-new-20261130/`, `results/demo/reid-legacy-20261130/`의 `runs.csv`, `reid_runs.csv`, `reid_summary.md`(`scripts/sim/reid_delivery_eval.py`)
+
+**바꾼 것**
+
+- `config/appearance_features.yaml` `matching`: `min_score` 0.6 → 0.76, `min_common_parts` 1 → 2(상·하의가 둘 다 유효해야 비교, 하나가 잘리거나 가려지면 그 후보는 비교 불가 → 기존 규칙대로 HOLD). `min_margin` 0.1은 유지했다. 0.76은 개발 장면(s0, s1)에서 오인계 0을 지키며 정답 MATCH가 가장 많은 값이다. 개발 장면 격자 탐색은 차이 0.03을 골랐지만 똑같은 옷처럼 1·2위가 비슷한 경우를 보류하도록 0.1을 남겼다. 특징 설정은 그대로라 저장된 등록 특징과 호환된다.
+- 이전 규칙은 `scripts/sim/reid_rules/legacy_0p6.yaml`로 남겨 비교 실행에 쓴다. 배송 launch에 `appearance_config:=` 인자를 추가했다.
+- 채점 도구가 고른 사람의 옷 자산과 부위 점수를 프레임마다 쓰고, 오인계를 고른 사람별로 센다(앞 절 기록 오류 재발 방지).
+- 하네스 장면 `reid_present`, `reid_same_top_absent`, `reid_near_green_absent`, `reid_twin`(+ 이전 규칙 `_legacy`). `scripts/sim/reid_scene_hook.py`가 시작 전에 방해 인물을 (2.5, 8.3)에 띄우고, `_absent`는 patient_a가 대기실 의자로 옮겨진 뒤(`to_pharmacy` + 5 s) 접수 뒤 닫힌 방 (8.0, 1.5)으로 옮긴다. 인계 대상은 마지막 `locate` 위치에서 0.8 m 안의 가장 가까운 정답 인물이다.
+
+**오프라인 192장** (새 규칙 = `hsv`, 이전 규칙 = `hsv:legacy_0p6`)
+
+| 범위 | 규칙 | 정답 MATCH | 오인계 | 대상 없을 때 HOLD |
+|---|---|---|---|---|
+| 개발 64장 | 새 규칙 | 14/20 | 0 | 44/44 |
+| 개발 64장 | 이전 규칙 | 15/20 | 17 | 28/44 |
+| 시험 128장 | 새 규칙 | 25/40 | 22 | 68/88 |
+| 시험 128장 | 이전 규칙 | 26/40 | 40 | 50/88 |
+
+새 규칙의 오인계 22장 중(개발+시험 합계 표) 어두운 초록 13장(대상 보임 1, 없음 12), 똑같은 옷 9장(1, 8)이다. 초록/흰·초록/검정·검정/초록 인물에 대한 오인계는 0이 됐다(이전 규칙 14+1, 4, 1).
+
+**전체 배송** (hospital_small, delivery_bot, RPP, fixed 탐색, 장면당 새 규칙 3회·이전 규칙 2회)
+
+| 장면 | 규칙 | 정답 인계 | 잘못된 인계 | 끝까지 보류 | 인계받은 사람 | 미션 시간 (s) |
+|---|---|---|---|---|---|---|
+| 환자 있음 | 새 | 3 | 0 | 0 | patient_a ×3 | 130.7–132.3 |
+| 같은 상의(초록/흰)만, 환자 없음 | 새 | 0 | 0 | 3 | – | 161.7–171.8 |
+| 같은 상의(초록/흰)만, 환자 없음 | 이전 | 0 | 2 | 0 | d_green_white ×2 | 122.3–124.2 |
+| 어두운 초록만, 환자 없음 | 새 | 0 | 3 | 0 | d_darkgreen ×3 | 119.4–126.9 |
+| 어두운 초록만, 환자 없음 | 이전 | 0 | 2 | 0 | d_darkgreen ×2 | 120.9–124.0 |
+| 똑같은 옷(환자 + 같은 옷 1명) | 새 | 0 | 3 | 0 | d_twin ×3 | 120.9–139.2 |
+| 똑같은 옷 | 이전 | 0 | 2 | 0 | d_twin ×2 | 121.5–122.0 |
+
+- 환자 있음: 판정 호출 평균 4.0, HOLD 2.0(obs_1), MATCH 점수 0.886–0.895. 기존 데모와 같은 경로.
+- 같은 상의만: 새 규칙은 두 바퀴(관찰 지점 이동 6–7회, 판정 12–15회) 모두 HOLD 뒤 `target_not_found:below_min_score`. 1회는 초록/흰 인물을 0.772로 한 번 MATCH했다가 2.5 m 재확인에서 놓쳐 다시 탐색했다. 이전 규칙에서 이 인물의 MATCH 점수는 0.713–0.756이었다. 새 기준 0.76과의 여유가 작다.
+- 어두운 초록: 두 규칙 모두 MATCH 0.778–0.812로 기준을 넘었다. 판정 2회(관찰·재확인), HOLD 0.
+- 똑같은 옷: 방해 인물이 obs_1에서 먼저 보이고(환자는 obs_1 시야 밖) MATCH 0.876–0.957. 외형만으로는 막을 수 없다.
+
+**미확인**
+
+- 반복 횟수가 적다(3·2회). 로비 월드, TurtleBot 4, 조명·가림 장면.
+- 새 규칙에서 환자 본인 점수가 0.76 아래로 떨어지는 경우(2026-11-23 로비 재탐색 0.586)의 재관찰 증가.

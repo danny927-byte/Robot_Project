@@ -34,7 +34,7 @@ from patient_perception.core.detector import OnnxPersonDetector  # noqa: E402
 from patient_perception.core.reid import OnnxReidEmbedder, cosine, match_embeddings  # noqa: E402
 
 MATCH, HOLD = "match", "hold"
-TUNED = ("hsv_minpart", "osnet", "fused")
+TUNED = ("hsv_tuned", "hsv_minpart", "osnet", "fused")
 METHODS = ("hsv",) + TUNED
 
 
@@ -119,11 +119,22 @@ def main():
     ap.add_argument("--dev", default="s0_baseline,s1_same_top")
     ap.add_argument("--fuse-w", type=float, default=0.5, help="fused = w * osnet + (1 - w) * hsv")
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--extra-match", action="append", default=[], metavar="NAME=YAML",
+                    help="another HSV decision rule: the `matching:` section of YAML (features unchanged), "
+                         "run through the same match_candidates as the node. Repeatable.")
     args = ap.parse_args()
     cv2.setNumThreads(args.threads)
     dev = set(args.dev.split(","))
 
     fcfg, mcfg = load_config(args.features)
+    extra = {}
+    for item in args.extra_match:
+        name, path = item.split("=", 1)
+        efcfg, extra[f"hsv:{name}"] = load_config(path)
+        if efcfg.version != fcfg.version:
+            raise SystemExit(f"{path}: feature settings differ from {args.features}; only `matching:` may change")
+    global METHODS
+    METHODS = ("hsv",) + tuple(extra) + TUNED
     det = OnnxPersonDetector(args.detector)
     emb = OnnxReidEmbedder(args.reid)
     recs = [json.loads(line) for line in (args.run / "frames.jsonl").read_text().splitlines() if line.strip()]
@@ -157,6 +168,13 @@ def main():
 
         cands = [Candidate(str(i), a, d.bbox) for i, (a, d) in enumerate(zip(apps, dets))]
         hres = match_candidates(ref_hsv, cands, mcfg)
+        model_of = {p["entity"]: p["model"] for p in r["people"]}
+        parts = {labels[int(c.observation_id)]: cmp.part_scores for c, cmp in hres.ranked + hres.unobservable}
+        hsvlike = {}
+        for name, cfg in (("hsv", mcfg),) + tuple(extra.items()):
+            res = match_candidates(ref_hsv, cands, cfg)
+            hsvlike[name] = (res.decision, labels[int(res.best.observation_id)] if res.best else None, res.best_score,
+                             res.margin, res.reason, [(labels[int(c.observation_id)], cmp.score) for c, cmp in res.ranked])
         hsv_score = {c.observation_id: cmp.score for c, cmp in hres.ranked}
         os_score = {str(i): (cosine(ref_emb, e) if e is not None else None) for i, e in enumerate(embs)}
         ranked = {}
@@ -166,26 +184,27 @@ def main():
                                         for k in os_score})):
             ranked[name] = sorted(((labels[int(k)], v) for k, v in scores.items() if v is not None), key=lambda t: -t[1])
         ranked["hsv_rank"] = [(labels[int(c.observation_id)], cmp.score) for c, cmp in hres.ranked]
+        ranked["hsv_tuned"] = ranked["hsv_rank"]           # same scores, thresholds picked on the dev scenes
         # Same HSV features, stricter rule: the weaker of upper/lower decides (same top, other trousers -> low).
         ranked["hsv_minpart"] = sorted(((labels[int(c.observation_id)], min(cmp.part_scores.values()))
                                         for c, cmp in hres.ranked if len(cmp.part_scores) == 2), key=lambda t: -t[1])
         rows.append({
             "scene": r["scene"], "frame": r["frame"], "split": "dev" if r["scene"] in dev else "test",
             "n_det": len(dets), "labels": labels, "target_visible": "patient_a" in labels,
-            "hsv": (hres.decision, labels[int(hres.best.observation_id)] if hres.best else None, hres.best_score,
-                    hres.margin, hres.reason),
+            "hsvlike": hsvlike, "model_of": model_of, "parts": parts,
             "ranked": ranked,
         })
 
     dev_rows = [r for r in rows if r["split"] == "dev"]
     th = {"hsv": (mcfg.min_score, mcfg.min_margin)}
+    th.update({k: (c.min_score, c.min_margin) for k, c in extra.items()})
     for m in TUNED:
         th[m] = tune(dev_rows, m)
     # Ceiling: thresholds picked on the test scenes themselves, twin scene excluded (identical clothes
     # cannot be told apart by appearance). Shows separability, not a deployable setting.
     oracle_rows = [r for r in rows if r["split"] == "test" and "twin" not in r["scene"]]
     oracle = {}
-    for m in ("hsv_rank",) + TUNED:
+    for m in ("hsv_rank",) + TUNED[1:]:
         s_, g_ = tune(oracle_rows, m)
         ok = sum(decide(r["ranked"][m], s_, g_)[:2] == (MATCH, "patient_a") for r in oracle_rows)
         bad = sum(decide(r["ranked"][m], s_, g_)[0] == MATCH and decide(r["ranked"][m], s_, g_)[1] != "patient_a"
@@ -195,20 +214,25 @@ def main():
     out = args.run / "eval"
     out.mkdir(exist_ok=True)
     agg = defaultdict(lambda: defaultdict(int))
+    wrong_by = defaultdict(int)
     scores = defaultdict(lambda: {"pos": [], "neg": []})
     with open(out / "frames.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["scene", "split", "frame", "n_det", "labels", "target_visible", "method", "decision", "chosen",
-                    "best", "margin", "outcome", "rank1"])
+        w.writerow(["scene", "split", "frame", "n_det", "labels", "target_visible", "method", "decision", "reason",
+                    "chosen", "chosen_model", "chosen_upper", "chosen_lower", "best", "margin", "outcome", "rank1"])
         for r in rows:
             for m in METHODS:
-                if m == "hsv":
-                    dec, ch, best, margin, _ = r["hsv"]
-                    rk = r["ranked"]["hsv_rank"]
+                if m in r["hsvlike"]:
+                    dec, ch, best, margin, reason, rk = r["hsvlike"][m]
                 else:
                     rk = r["ranked"][m]
                     dec, ch, best, margin = decide(rk, *th[m])
+                    reason = ""
                 oc = outcome(dec, ch, r["target_visible"])
+                model = "target" if ch == "patient_a" else r["model_of"].get(ch, ch or "")
+                ps = r["parts"].get(ch, {}) if ch else {}
+                if oc == "wrong_match":
+                    wrong_by[(m, model, "visible" if r["target_visible"] else "absent")] += 1
                 rank1 = (rk[0][0] == "patient_a") if (rk and r["target_visible"]) else None
                 for key in (("all", m), (r["split"], m), (r["scene"], m)):
                     a = agg[key]
@@ -220,7 +244,9 @@ def main():
                     if lab != "unknown":
                         scores[(r["split"], m)]["pos" if lab == "patient_a" else "neg"].append(sc)
                 w.writerow([r["scene"], r["split"], r["frame"], r["n_det"], "|".join(r["labels"]),
-                            int(r["target_visible"]), m, dec, ch, f"{best:.3f}" if best is not None else "",
+                            int(r["target_visible"]), m, dec, reason, ch, model,
+                            f"{ps['upper']:.3f}" if "upper" in ps else "", f"{ps['lower']:.3f}" if "lower" in ps else "",
+                            f"{best:.3f}" if best is not None else "",
                             f"{margin:.3f}" if margin is not None else "", oc, "" if rank1 is None else int(rank1)])
 
     def ms(k):
@@ -251,6 +277,11 @@ def main():
     lines += ["", "상한(시험 장면에서 직접 고른 임계값, 똑같은 옷 장면 제외, 배포용 아님): " + ", ".join(
         f"{m} {o[0]:.2f}/{o[1]:.2f} 정답 MATCH {o[2]}/{o[4]} 오인계 {o[3]}" for m, o in oracle.items())]
     summary["oracle"] = oracle
+    lines += ["", "오인계가 고른 사람(개발+시험 전체, 옷 자산별 프레임 수)", "",
+              "| 방법 | 고른 사람 | 대상 보임 | 대상 없음 |", "| --- | --- | --- | --- |"]
+    for (m, model) in sorted({(m, model) for m, model, _ in wrong_by}):
+        lines.append(f"| {m} | {model} | {wrong_by[(m, model, 'visible')]} | {wrong_by[(m, model, 'absent')]} |")
+    summary["wrong_by"] = {f"{m}/{model}/{v}": n for (m, model, v), n in wrong_by.items()}
     lines += ["", f"처리 시간 p50 / p95 (ms, 프레임당, {args.threads} 스레드): 탐지 {ms('detect')}, "
               f"HSV 특징 {ms('hsv_feature')}, OSNet 특징 {ms('osnet_feature')}"]
     summary["timing_ms"] = {k: [float(np.percentile(np.array(v) * 1000, q)) for q in (50, 95)] for k, v in timing.items()}

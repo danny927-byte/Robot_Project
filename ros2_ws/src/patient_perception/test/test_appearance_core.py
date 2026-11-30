@@ -127,9 +127,13 @@ class ValidityTests(CoreTestBase):
         ref = self.app(BLUE, BLACK)
         bbox = (100, 60, 180, 440)
         cand = extract_appearance(person(BLUE, BLACK, bbox, 4.0, 3), bbox, self.fcfg)
-        cmp = compare_appearance(ref, cand, self.mcfg)
+        one_part = dataclasses.replace(self.mcfg, min_common_parts=1)
+        cmp = compare_appearance(ref, cand, one_part)
         self.assertEqual(cmp.used_parts, ("upper",))
         self.assertAlmostEqual(cmp.score, cmp.part_scores["upper"])  # weights renormalised
+        # Shipped config needs both parts: a candidate with its lower body cut is not compared.
+        self.assertEqual(self.mcfg.min_common_parts, 2)
+        self.assertEqual(compare_appearance(ref, cand, self.mcfg).reason, "no_common_valid_parts")
 
     def test_occlusion_mask_invalidates_part(self):
         mask = np.zeros((H, W), np.uint8)
@@ -182,7 +186,7 @@ class DecisionTests(CoreTestBase):
         """Proposal scene: blue/black, red/black, blue/light. Target blue/black."""
         ref = self.app(BLUE, BLACK)
         cands = self.cands([("a", RED_LOW, BLACK), ("b", BLUE, BLACK), ("c", BLUE, LIGHT)])
-        upper_only = dataclasses.replace(self.mcfg, weights={"upper": 1.0})
+        upper_only = dataclasses.replace(self.mcfg, weights={"upper": 1.0}, min_common_parts=1)
         self.assertEqual(match_candidates(ref, cands, upper_only).reason, "ambiguous")
         res = match_candidates(ref, cands, self.mcfg)
         self.assertEqual((res.decision, res.best.observation_id), (MATCH, "b"))

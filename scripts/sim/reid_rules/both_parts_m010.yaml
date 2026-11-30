@@ -1,0 +1,31 @@
+# Candidate decision rule 'both_parts_m010' for scripts/sim/reid_offline_eval.py --extra-match.
+# Only `matching:` differs from config/appearance_features.yaml (min_score/min_margin picked on dev scenes s0/s1, 2026-11-30).
+# Appearance feature settings for patient_perception.core.
+# DEVELOPMENT DEFAULTS: chosen before any Gazebo scene exists.
+# Tune on development scenes only; never on test scenes (docs/06 4장).
+# Changing anything under `feature:` changes the feature version, and stored
+# reference features made with the old version will be rejected, not compared.
+
+feature:
+  name: hsv-hist
+  regions:                 # fractions of the person box (top/bottom from box top)
+    upper: {top: 0.20, bottom: 0.50, side_margin: 0.15}
+    lower: {top: 0.55, bottom: 0.90, side_margin: 0.15}
+  hue_bins: 18             # must divide 180 (OpenCV hue range)
+  sat_bins: 4
+  val_bins: 2              # brightness bins for black/grey/white pixels: dark (<128) / light.
+                           # 8 split the same wall/trousers across rooms with different lighting
+                           # (Gazebo dev scene, docs/08 2026-11-22: self 0.604 -> 0.883).
+  chroma_s_min: 50         # S >= 50 and V >= 40 -> treated as coloured
+  chroma_v_min: 40
+  morph_kernel: 3          # small open/close on the colour mask; 0 = off
+  min_bbox_pixels: 600
+  min_part_pixels: 150
+  min_part_visible_fraction: 0.6
+
+matching:                  # score = 1 - Bhattacharyya distance, in [0, 1]
+  weights: {upper: 0.6, lower: 0.4}
+  min_score: 0.76
+  min_margin: 0.10          # best - second below this -> hold and re-observe
+  min_common_parts: 2   # MATCH only when upper AND lower are valid in both
+  hold_on_unobservable_candidate: true

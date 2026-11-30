@@ -66,6 +66,23 @@ SCENARIOS: Dict[str, Scenario] = {
              "POST_START_HOOK": f"sleep 8 && {INJECT} direct-up"}),
 }
 
+# Re-identification delivery scenes (scripts/sim/reid_scene_hook.py, hospital_small only). The hook spawns
+# look-alike people before the start; *_absent moves patient_a out of the waiting room once it was seated.
+# reid_delivery_eval.py scores who was handed over against the hook's ground truth.
+_REID_HOOK = f"python3 {shlex.quote(str(ROOT / 'scripts/sim/reid_scene_hook.py'))}"
+_LEGACY_RULE = f"appearance_config:={ROOT / 'scripts/sim/reid_rules/legacy_0p6.yaml'}"
+for _scene, _desc, _state, _reason in (
+        ("present", "대상 환자가 대기실에 있음(기본 배치)", "done", "virtual_handover"),
+        ("same_top_absent", "대상 없음, 같은 초록 상의·흰 하의 인물만 있음", "failed", "target_not_found"),
+        ("near_green_absent", "대상 없음, 비슷한 어두운 초록 인물만 있음", "failed", "target_not_found"),
+        ("twin", "대상과 똑같은 옷의 인물이 함께 있음(외형으로 구분 불가)", "done", "virtual_handover")):
+    _env = {"PRE_START_HOOK": f"{_REID_HOOK} setup {_scene}"}
+    if _scene.endswith("_absent"):
+        _env["POST_START_HOOK"] = f"timeout 900 {_REID_HOOK} absent &"
+    SCENARIOS[f"reid_{_scene}"] = Scenario(f"재식별 장면: {_desc}", (), _state, _reason, _env)
+    SCENARIOS[f"reid_{_scene}_legacy"] = Scenario(f"재식별 장면(이전 판정 규칙 0.6): {_desc}",
+                                                   (_LEGACY_RULE,), _state, _reason, _env)
+
 
 def run_once(name: str, scenario: Scenario, extra: List[str], env_over: Dict[str, str], log) -> RunRecord:
     env = dict(os.environ, **scenario.env, **env_over)

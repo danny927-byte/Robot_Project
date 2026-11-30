@@ -22,6 +22,9 @@ footprint follow it. Topic names stay the same, so the other nodes do not change
 Select the world with layout:=<file in share/hospital_sim/config/> (default hospital_layout.yaml).
 World, map, start pose and mission locations follow it.
 
+appearance_config:= (default share/patient_perception/config/appearance_features.yaml) selects the
+appearance feature/decision YAML, e.g. an older decision rule for comparison runs (scripts/sim/reid_rules/).
+
 Runtime data (DB, reference images) go to ``data_dir`` (default ./data, Git-ignored
 subfolders runtime/ and reference/). Run from the repository root.
 """
@@ -64,6 +67,8 @@ def generate_launch_description():
         DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),
+        DeclareLaunchArgument("appearance_config", default_value=os.path.join(
+            get_package_share_directory("patient_perception"), "config", "appearance_features.yaml")),
         DeclareLaunchArgument("search_strategy", default_value="fixed", choices=["fixed", "coverage_cost"]),
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
@@ -92,6 +97,7 @@ def generate_launch_description():
                                                                    value_type=float)}]),
         Node(package="patient_perception", executable="appearance_node", name="appearance", output="screen",
              parameters=[sim_time, {"model_path": LaunchConfiguration("model_path"),
+                                    "feature_config": LaunchConfiguration("appearance_config"),
                                     "reference_dir": PathJoinSubstitution([data_dir, "reference"])}]),
         OpaqueFunction(function=_approach_planner),
         Node(package="delivery_mission", executable="mission_node", name="delivery_mission", output="screen",
