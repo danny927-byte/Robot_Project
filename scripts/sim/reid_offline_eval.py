@@ -116,7 +116,7 @@ def main():
     ap.add_argument("--detector", type=Path, default=ROOT / "weights/yolo26n.onnx")
     ap.add_argument("--reid", type=Path, default=ROOT / "weights/osnet/osnet_x0_25_msmt17.onnx")
     ap.add_argument("--features", type=Path, default=ROOT / "ros2_ws/src/patient_perception/config/appearance_features.yaml")
-    ap.add_argument("--dev", default="s0_baseline,s1_same_top")
+    ap.add_argument("--dev", default="s0_baseline,s1_same_top", help="scenes for picking thresholds; on a held-out set use fixed rules via --extra-match instead")
     ap.add_argument("--fuse-w", type=float, default=0.5, help="fused = w * osnet + (1 - w) * hsv")
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--masks", type=Path, help="reid_sam2_masks.py output (<run>/sam2): adds hsv_sam2, the shipped "
@@ -139,7 +139,8 @@ def main():
     global TUNED
     if args.masks:
         TUNED = TUNED[:1] + ("hsv_sam2_tuned",) + TUNED[1:]
-    METHODS = ("hsv",) + (("hsv_sam2",) if args.masks else ()) + tuple(extra) + TUNED
+    sam_extra = {k.replace("hsv:", "hsv_sam2:"): c for k, c in extra.items()} if args.masks else {}
+    METHODS = ("hsv",) + (("hsv_sam2",) if args.masks else ()) + tuple(extra) + tuple(sam_extra) + TUNED
 
     def sam_masks(rec, dets):
         """Exclusion masks (non-zero = not this person) from the SAM 2 cache; boxes must match the detections."""
@@ -191,6 +192,7 @@ def main():
                      for i, (d, m) in enumerate(zip(dets, sam_masks(r, dets)))]
             timing["hsv_sam2_feature"].append(time.perf_counter() - t0)
             variants.append(("hsv_sam2", mcfg, ref_sam, sam_c))
+            variants += [(k, c, ref_sam, sam_c) for k, c in sam_extra.items()]
         parts_by = {}
         for name, cfg, ref_x, cands_x in variants:
             res = match_candidates(ref_x, cands_x, cfg)
@@ -221,7 +223,7 @@ def main():
 
     dev_rows = [r for r in rows if r["split"] == "dev"]
     th = {"hsv": (mcfg.min_score, mcfg.min_margin)}
-    th.update({k: (c.min_score, c.min_margin) for k, c in extra.items()})
+    th.update({k: (c.min_score, c.min_margin) for k, c in list(extra.items()) + list(sam_extra.items())})
     for m in TUNED:
         th[m] = tune(dev_rows, m)
     # Ceiling: thresholds picked on the test scenes themselves, twin scene excluded (identical clothes

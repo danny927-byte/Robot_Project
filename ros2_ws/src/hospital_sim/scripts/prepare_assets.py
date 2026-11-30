@@ -89,6 +89,12 @@ REID_DISTRACTOR_VARIANTS = [
     ('reid_black_green', (0.08, 0.08, 0.08), (0.10, 0.65, 0.15)),
     ('reid_darkgreen', (0.05, 0.40, 0.10), (0.05, 0.40, 0.10)),
     ('reid_teal', (0.10, 0.55, 0.45), (0.10, 0.55, 0.45)),
+    # Held-out set (added 2026-12-01, after the first comparison): other near-greens and combinations,
+    # for checking settings chosen on the first set.
+    ('reid_lightgreen', (0.35, 0.80, 0.40), (0.35, 0.80, 0.40)),
+    ('reid_olive', (0.35, 0.45, 0.08), (0.35, 0.45, 0.08)),
+    ('reid_green_navy', (0.10, 0.65, 0.15), (0.10, 0.15, 0.45)),
+    ('reid_darkgreen_green', (0.05, 0.40, 0.10), (0.10, 0.65, 0.15)),
 ]
 
 

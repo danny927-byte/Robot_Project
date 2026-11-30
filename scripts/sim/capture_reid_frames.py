@@ -57,6 +57,19 @@ SCENES = {
     "s5_mix": [("d_green_black", "reid_green_black", None), ("d_darkgreen", "reid_darkgreen", None),
                ("d_teal", "reid_teal", None), ("d_black_green", "reid_black_green", None)],
 }
+# Held-out scenes (2026-12-01): new look-alikes, other spots and views. Settings picked on SCENES are checked here.
+HOLDOUT_SCENES = {
+    "h1_lightgreen": [("d_lightgreen", "reid_lightgreen", None), ("patient_b", "patient_red", None)],
+    "h2_olive_mix": [("d_olive", "reid_olive", None), ("d_green_navy", "reid_green_navy", None),
+                     ("patient_c", "patient_yellow", None)],
+    "h3_dark_top": [("d_darkgreen_green", "reid_darkgreen_green", None), ("d_lightgreen", "reid_lightgreen", None)],
+    "h4_all": [("d_lightgreen", "reid_lightgreen", None), ("d_olive", "reid_olive", None),
+               ("d_green_navy", "reid_green_navy", None), ("d_darkgreen_green", "reid_darkgreen_green", None)],
+}
+HOLDOUT_SPOTS = [(1.0, 8.8), (2.2, 9.1), (3.4, 8.5), (4.6, 9.1), (5.8, 8.7)]
+HOLDOUT_VIEWS = [(2.0, 5.8, 1.5708), (5.0, 5.8, 1.5708), (3.4, 5.6, 1.5708), (3.0, 6.8, 1.40),
+                 (4.2, 6.8, 1.75), (1.5, 6.2, 1.10), (5.6, 6.2, 2.05), (3.4, 7.4, 1.5708)]
+
 # Spot assignments per scene variant: index 0 is the target's spot (None = target absent).
 VARIANTS = [
     ("t2", [2, 0, 1, 3, 4]),
@@ -175,10 +188,14 @@ def stop_sim(proc):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "data/runtime/reid" / time.strftime("%Y%m%d-%H%M%S"))
-    ap.add_argument("--scenes", default=",".join(SCENES))
+    ap.add_argument("--scenes", default="", help="comma list (default: all of the chosen set)")
+    ap.add_argument("--holdout", action="store_true", help="capture HOLDOUT_SCENES with their spots and views")
     ap.add_argument("--settle", type=float, default=1.5)
     args = ap.parse_args()
-    scenes = [s for s in args.scenes.split(",") if s]
+    global SCENES, SPOTS, VIEWS
+    if args.holdout:
+        SCENES, SPOTS, VIEWS = HOLDOUT_SCENES, HOLDOUT_SPOTS, HOLDOUT_VIEWS
+    scenes = [s for s in args.scenes.split(",") if s] or list(SCENES)
     out = args.out
     (out / "frames").mkdir(parents=True, exist_ok=True)
     proc = launch_sim(out)
