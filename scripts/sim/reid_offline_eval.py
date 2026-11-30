@@ -136,6 +136,9 @@ def main():
         if efcfg.version != fcfg.version:
             raise SystemExit(f"{path}: feature settings differ from {args.features}; only `matching:` may change")
     global METHODS
+    global TUNED
+    if args.masks:
+        TUNED = TUNED[:1] + ("hsv_sam2_tuned",) + TUNED[1:]
     METHODS = ("hsv",) + (("hsv_sam2",) if args.masks else ()) + tuple(extra) + TUNED
 
     def sam_masks(rec, dets):
@@ -204,6 +207,8 @@ def main():
             ranked[name] = sorted(((labels[int(k)], v) for k, v in scores.items() if v is not None), key=lambda t: -t[1])
         ranked["hsv_rank"] = [(labels[int(c.observation_id)], cmp.score) for c, cmp in hres.ranked]
         ranked["hsv_tuned"] = ranked["hsv_rank"]           # same scores, thresholds picked on the dev scenes
+        if "hsv_sam2" in hsvlike:
+            ranked["hsv_sam2_tuned"] = hsvlike["hsv_sam2"][5]
         # Same HSV features, stricter rule: the weaker of upper/lower decides (same top, other trousers -> low).
         ranked["hsv_minpart"] = sorted(((labels[int(c.observation_id)], min(cmp.part_scores.values()))
                                         for c, cmp in hres.ranked if len(cmp.part_scores) == 2), key=lambda t: -t[1])
@@ -223,7 +228,7 @@ def main():
     # cannot be told apart by appearance). Shows separability, not a deployable setting.
     oracle_rows = [r for r in rows if r["split"] == "test" and "twin" not in r["scene"]]
     oracle = {}
-    for m in ("hsv_rank",) + TUNED[1:]:
+    for m in ("hsv_rank",) + tuple(t for t in TUNED if t != "hsv_tuned"):
         s_, g_ = tune(oracle_rows, m)
         ok = sum(decide(r["ranked"][m], s_, g_)[:2] == (MATCH, "patient_a") for r in oracle_rows)
         bad = sum(decide(r["ranked"][m], s_, g_)[0] == MATCH and decide(r["ranked"][m], s_, g_)[1] != "patient_a"
@@ -302,7 +307,9 @@ def main():
         lines.append(f"| {m} | {model} | {wrong_by[(m, model, 'visible')]} | {wrong_by[(m, model, 'absent')]} |")
     summary["wrong_by"] = {f"{m}/{model}/{v}": n for (m, model, v), n in wrong_by.items()}
     lines += ["", f"처리 시간 p50 / p95 (ms, 프레임당, {args.threads} 스레드): 탐지 {ms('detect')}, "
-              f"HSV 특징 {ms('hsv_feature')}, OSNet 특징 {ms('osnet_feature')}"]
+              f"HSV 특징 {ms('hsv_feature')}, OSNet 특징 {ms('osnet_feature')}"
+              + (f", SAM 2 마스크 적용 HSV 특징 {ms('hsv_sam2_feature')} (SAM 2 추론 시간은 <run>/sam2/timing.csv)"
+                 if args.masks else "")]
     summary["timing_ms"] = {k: [float(np.percentile(np.array(v) * 1000, q)) for q in (50, 95)] for k, v in timing.items()}
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

@@ -71,9 +71,11 @@ class Vlm:
         self.max_new_tokens = max_new_tokens
 
     def ask(self, image_path: Path, prompt: str) -> str:
-        msgs = [{"role": "user", "content": [{"type": "image", "path": str(image_path)}, {"type": "text", "text": prompt}]}]
-        inputs = self.proc.apply_chat_template(msgs, add_generation_prompt=True, tokenize=True, return_dict=True,
-                                               return_tensors="pt")
+        # The model's chat template written out by hand: transformers' apply_chat_template needs jinja2 >= 3.1.6
+        # and the system jinja2 here is 3.1.2. Same text as chat_template.json renders for one image + text turn.
+        from PIL import Image
+        text = f"<|im_start|>User:<image>{prompt}<end_of_utterance>\nAssistant:"
+        inputs = self.proc(text=text, images=[Image.open(image_path).convert("RGB")], return_tensors="pt")
         with self.torch.inference_mode():
             out = self.model.generate(**inputs, do_sample=False, max_new_tokens=self.max_new_tokens)
         return self.proc.batch_decode(out[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)[0].strip()
