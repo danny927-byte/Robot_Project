@@ -979,7 +979,7 @@ locate …: ok pos=(5.40,10.79) depth=2.44m samples=4356 bbox=[160,71,276,474] c
 
 TurtleBot 3 대신 TurtleBot 4를 고른 이유: OAK-D(RGB-D)가 기본 센서이고 ROS 2 Jazzy·Gazebo Harmonic 공식 시뮬레이터가 있다. 기존 `delivery_bot`은 기본값으로 두고 `robot:=turtlebot4`를 추가했다. 자세한 표와 설치 방법은 `ros2_ws/src/hospital_sim/README.md` "로봇 선택".
 
-**현재 상태 (2026-11-30 기준 요약)**: 서버에서 스폰 자세, DiffDrive 속도 한계, 800x600 렌더링 주기(8.3 Hz)와 RTF(0.97), 카메라 TF, 낮은 시점의 사람 검출·QR 판독·`locate`, Nav2(RPP) 주행을 확인했다. 수정 뒤 TB4 로비 2회, TB4 소형 1회, `delivery_bot` 로비 1회 전체 배송이 모두 `done`이다. 남은 것은 이 절 맨 아래 "남은 것"에 있다(MPPI/DWB, #44를 합친 뒤 TB4 재실행, 기울기 변경 시 QR 앨리어싱). 아래 중간 단계의 "미검증"·"남은 것"은 작성 당시 기록이다.
+**현재 상태 (2026-11-30 기준 요약)**: 서버에서 스폰 자세, DiffDrive 속도 한계, 800x600 렌더링 주기(8.3 Hz)와 RTF(0.97), 카메라 TF, 낮은 시점의 사람 검출·QR 판독·`locate`, Nav2(RPP) 주행을 확인했다. 수정 뒤 TB4 로비 2회, TB4 소형 1회, `delivery_bot` 로비 1회 전체 배송이 모두 `done`이다. 이 절 맨 아래 "남은 것" 세 가지(MPPI/DWB, #44를 합친 뒤 TB4 재실행, 기울기 변경 시 QR 판독)는 아래 "TurtleBot 4 남은 확인" 절(2026-11-30)에서 확인했다. 아래 중간 단계의 "미검증"·"남은 것"은 작성 당시 기록이다.
 
 **구현**
 
@@ -1143,3 +1143,51 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 - QR 재판독 대기가 실제 판독 실패를 살리는 장면은 Gazebo에서 보지 못했다(이번 실행은 모두 첫 판독 성공, 판독 실패 주입 없음).
 - MPPI 재확인의 `tf_unavailable`(영상 시각이 TF보다 앞섬) 빈도와, 재확인에서 짧게 기다려 다시 위치를 구하는 보완.
 - MPPI 배송은 3회뿐이다(RPP 10회와 횟수가 다름).
+
+## TurtleBot 4 남은 확인: #44 뒤 재실행, MPPI·DWB, 기울기별 QR 판독 — 2026-11-30
+
+**조건**: 서버 Gazebo, `scripts/sim/demo_harness.py`(실행마다 새 `data_dir`, 격리 도메인, 한 번에 1회), `yolo26n.onnx`, 절전 방지 `systemd-inhibit`(설정 변경 없음). 배송 9회는 `main` 970472b(#44 포함) 빌드, 하네스에 `dwb` 시나리오(`controller:=dwb`)만 추가. 결과 원본은 Git 제외 `results/demo/20261130-103023`, `-105449`, `-110454`(수정 전), `-113722`, `-114123`, `-114627`, `-115026`(수정 뒤).
+
+**1. #44 뒤 TB4 재실행, 2. MPPI·DWB (수정 전 `main`)**
+
+| 실행 | 결과 | 미션 (실제 s) | 출발점 복귀 | `locate` | MATCH |
+|---|---|---|---|---|---|
+| TB4 소형 RPP × 2 | 2/2 `done` | 132.8, 133.2 | 2/2, 37.0–37.3 s, 0.090–0.099 m | 4/4 ok | 0.832–0.883 |
+| TB4 소형 MPPI × 2 | 2/2 `done` | 134.6, 135.3 | 2/2, 37.5–37.7 s, 0.010–0.049 m | 4/4 ok | 0.815–0.871 |
+| TB4 소형 DWB × 2 | 2/2 `done` | 136.1, 138.4 | 2/2, 38.3–38.4 s, 0.092–0.106 m | 4/4 ok | — |
+| TB4 로비 RPP × 2 | 2/2 `done` | 176.9, 179.8 | 2/2, 53.3–53.5 s, 0.108–0.135 m | 4/4 ok | 0.789–0.875 |
+| `delivery_bot` 소형 RPP × 1 | `done` | 154.6 | 36.8 s, 0.098 m | 2/2 ok | 0.893–0.896 |
+
+- TB4 8회 모두 `no_position`(`rgb_depth_not_synchronized`·`tf_unavailable`) 0회, `locate`는 모두 `pair=synced`. 2026-11-30 TB4 절의 재확인 실패(소형 1회, `delivery_bot` 로비 1회)는 이번에 나오지 않았다. 관찰 지점은 모두 obs_1(HOLD) → obs_2(MATCH), "Failed to make progress" 0회.
+- MPPI·DWB 모두 TB4 반지름(0.18 m)으로 좁은 곳을 지나 배송을 마쳤다. DWB가 RPP보다 미션 약 4 s, 복귀 약 1 s 길다. 각 2회뿐이다.
+- `delivery_bot` 1회는 `map_server` change_state 응답 유실로 감시 노드가 Nav2를 켰고(미션 `nav2_settle_s` 대기 1회), 등록이 `map` 프레임이 생길 때까지 `body_check_unavailable:tf_unavailable` 13회로 기다린 뒤 통과했다(설계대로, 미션 시간이 약 20 s 길어진 이유).
+
+**3. 카메라 기울기를 바꾸면 처방 QR이 안 읽히는 문제**
+
+설치된 `turtlebot4/model.sdf`의 OAK-D pitch만 바꿔(실행 뒤 원복) `hospital.launch.py robot:=turtlebot4`를 띄우고, 출발점(등록 자세)에서 `/camera/image` 25장을 0.4 s 간격으로 받아 `main`의 `decode_qr`과 수정본으로 읽었다.
+
+| 기울기 (rad) | 0.25 | 0.27 | 0.28 | 0.30 | 0.32 | 0.35 |
+|---|---|---|---|---|---|---|
+| 소형, `main` | 25 | 0 | 0 | 0 | 0 | 0 |
+| 소형, 판독기 수정 | 25 | 25 | 25 | 25 | 0 | 0 |
+| 소형, 판독기 + QR판 수정 | 25 | 25 | 25 | 25 | 25 | 25 |
+| 로비, `main` | 25 | 0 | 0 | 25 | 0 | 0 |
+| 로비, 판독기 수정 | 25 | 25 | 25 | 25 | 0 | 0 |
+| 로비, 판독기 + QR판 수정 | 25 | 25 | 25 | 25 | 25 | 25 |
+
+(QR판 수정 뒤 `main` 판독기만으로는 소형 0.25·0.30·0.32·0.35, 로비 0.30·0.32 25장, 나머지 0장.) 원인은 둘이었다.
+
+- **모듈 앨리어싱**: 처방 QR은 모듈당 약 3.5 px이다. 이 크기에서 OpenCV 4.6 `QRCodeDetector`는 모듈과 픽셀 격자의 위치 관계에 따라 같은 장면도 읽거나 못 읽는다. 합성 영상(실제 텍스처, 800x600, 약한 원근·회전, 40장씩)에서 2.6/3.0/3.5/4.3 px/모듈 판독이 1–31/40이었고, 같은 영상(표본화 3종 × 크기 4종, 480장)을 `cv2.wechat_qrcode_WeChatQRCode`(opencv contrib, CNN 모델 파일 없이)는 479장 읽었다(장당 평균 5–84 ms). 기울기가 바뀌면 이 위치 관계가 바뀌어 0.25에서만 우연히 읽혔던 것이다.
+  - 수정: `delivery_mission/core/qr.py` `decode_qr`의 마지막 대체 경로로 WeChatQRCode를 쓴다(기존 세 방법이 읽으면 결과·속도 그대로). Ubuntu `python3-opencv`(이미 `exec_depend`)가 `libopencv-contrib`에 의존해 서버에 들어 있다. contrib가 없는 OpenCV에서는 이 단계를 건너뛴다. 단위 테스트 1개(3.2 px/모듈, 원근, 최근접 표본화 3장: 수정 전 실패, 수정 뒤 통과).
+- **QR판 뒷판 z-fighting**: 0.32 rad 이상에서는 판독기와 상관없이 QR 면의 삼각형 하나에 뒤쪽 어두운 판이 줄무늬로 비쳤다(화면 확인). QR 면과 뒷판 앞면 간격이 1 mm였다.
+  - 수정: `generate_world.py` QR판 뒷판을 1 cm 뒤로(`-0.011` → `-0.02`), 두 월드 재생성. 텍스처는 그대로.
+
+**수정 뒤 전체 배송 (각 1회, RPP)**: TB4 소형 `done` 132.7 s, TB4 로비 `done` 179.5 s, `delivery_bot` 소형 `done` 132.3 s, `delivery_bot` 로비 `done` 174.8 s. 네 실행 모두 처방·봉투 QR 1회에 판독, `locate` 2/2 ok, 출발점 복귀 성공(36.8–53.4 s).
+
+**확인**: `hospital_sim` 33, `delivery_mission` 41, `scripts/sim` 9 테스트 통과. `colcon build --packages-up-to hospital_bringup` 성공.
+
+**미확인**
+
+- 기울기를 바꾼 TB4로 전체 배송은 하지 않았다(등록 자세 QR만 확인). 기울기는 0.25 rad 그대로 둔다. 로비 전신 상자가 0.30에서만 나왔던 것(2026-11-30 TB4 절)은 다시 보지 않았다.
+- 약 봉투 QR(약국 자세)의 기울기별 판독, MPPI·DWB 반복 횟수(각 2회).
+- WeChatQRCode는 기존 방법이 모두 실패할 때만 돈다. 그때 한 장에 기존 방법 약 200 ms가 먼저 든다.

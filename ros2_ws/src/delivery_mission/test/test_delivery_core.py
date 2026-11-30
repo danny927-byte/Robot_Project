@@ -92,6 +92,22 @@ class QrTests(unittest.TestCase):
         with mock.patch.object(Q, "_decode_gray", side_effect=full_frame_fails):
             self.assertEqual(decode_qr(frame), [RX_TEXT])
 
+    def test_aliased_low_resolution_code(self):
+        # ~3.2 px/module, slight keystone, nearest-neighbour sampling: the aliasing seen when the
+        # TurtleBot 4 camera tilt changes (docs/08). OpenCV 4.6 QRCodeDetector alone reads none of these.
+        with open(EXAMPLE, encoding="utf-8") as f:
+            rx = parse_prescription(f.read()).to_payload()
+        code = encode_qr(rx, module_px=12)
+        side = 3.2 * code.shape[0] / 12
+        src = np.float32([[0, 0], [code.shape[1], 0], [code.shape[1], code.shape[0]], [0, code.shape[0]]])
+        k = 0.06
+        for x0 in (300.37, 305.37, 310.37):
+            dst = np.float32([[x0, 200.21 - k * side / 2], [x0 + side, 200.21 + k * side / 2],
+                              [x0 + side, 200.21 + side * (1 - k / 2)], [x0, 200.21 + side * (1 + k / 2)]])
+            frame = cv2.warpPerspective(code, cv2.getPerspectiveTransform(src, dst), (800, 600),
+                                        flags=cv2.INTER_NEAREST, borderValue=170)
+            self.assertEqual(decode_qr(frame), [rx], x0)
+
     def test_no_qr_and_bad_input(self):
         self.assertEqual(decode_qr(np.zeros((100, 100, 3), np.uint8)), [])
         self.assertEqual(decode_qr(np.zeros((0, 0), np.uint8)), [])

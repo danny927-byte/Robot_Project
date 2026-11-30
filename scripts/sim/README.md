@@ -43,6 +43,7 @@ python3 scripts/sim/demo_harness.py --parse-only data/runtime/demo/<실행>... -
 |---|---|---|
 | `normal` | (기본, RPP·fixed) | `done virtual_handover` |
 | `mppi` | `controller:=mppi` | `done virtual_handover` |
+| `dwb` | `controller:=dwb` | `done virtual_handover` |
 | `coverage_cost` | `search_strategy:=coverage_cost` | `done virtual_handover` |
 | `prep_timeout` | `prep_time_s:=600.0 prep_timeout_s:=30.0` | `failed preparation_timeout` (뒤이어 출발점 복귀) |
 | `late_nav2` | 시작 직전 `inject_nav2.py reset`, 시작 8 s 뒤 `inject_nav2.py direct-up` | `done virtual_handover` (미션 로그에 `settling 3.0 s`) |
