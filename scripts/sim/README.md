@@ -54,3 +54,9 @@ python3 scripts/sim/demo_harness.py --parse-only data/runtime/demo/<실행>... -
 - 시간은 ROS 로그 시각(실제 시간)이다. 미션 시간은 `scan_prescription`부터 종료 상태까지이며, Nav2 준비 대기가 길었던 실행은 그만큼 길다(`nav2_wait_s` 열).
 - 실패 주입: `run_delivery_demo.sh`는 `PRE_START_HOOK`·`POST_START_HOOK` 환경 변수의 명령을 `/delivery/start` 직전·직후 같은 도메인에서 실행하고 `hook.log`에 남긴다. `inject_nav2.py direct-up`은 감시 노드처럼 주행 노드를 configure→activate로 바로 켜서, 막 켜진 `bt_navigator`가 약 1 s 동안 로봇 위치를 못 찾는 상황(docs/08 2026-11-23)을 만든다.
 - 로그 파서(`demo_log_parse.py`)는 ROS 없이 동작하며 `pytest scripts/sim`의 `test_demo_log_parse.py`로 검사한다. 로그 문구를 바꾸면 이 파서와 테스트도 같이 고친다.
+
+## 외형 재식별 오프라인 비교 (HSV vs OSNet)
+
+1. `python3 ros2_ws/src/hospital_sim/scripts/prepare_assets.py --offline`로 비슷한 옷 방해 인물 자산(`reid_*`)을 만들고 `colcon build --packages-select hospital_sim`.
+2. `python3 scripts/sim/capture_reid_frames.py --out data/runtime/reid/<이름>`: 시뮬레이션을 격리 실행해 6장면 × (대상 위치 3 + 대상 없음) × 시점 8 = 192장과 접수 등록 2장을 저장한다(약 10분). 정답 라벨은 `frames.jsonl`에만 있고 채점에만 쓴다.
+3. `python3 scripts/sim/reid_offline_eval.py data/runtime/reid/<이름>`: 배송 노드와 같은 탐지기·판정 구조로 HSV(배포값), HSV 최소 부위, OSNet, 결합을 채점해 `eval/summary.md`·`frames.csv`를 쓴다. OSNet 가중치는 `weights/osnet/`(Git 제외, 출처는 docs/08).

@@ -80,6 +80,17 @@ PASSERBY_VARIANTS = [
     ('passerby_navy', (0.10, 0.15, 0.45)),
 ]
 
+# Re-identification distractors (only used by scripts/sim/capture_reid_frames.py, not by any world).
+# Deliberately close to patient_green (0.10, 0.65, 0.15) so that colour alone struggles:
+# same top with a different bottom, the reverse, and nearby greens. (name, upper RGB, lower RGB).
+REID_DISTRACTOR_VARIANTS = [
+    ('reid_green_black', (0.10, 0.65, 0.15), (0.08, 0.08, 0.08)),
+    ('reid_green_white', (0.10, 0.65, 0.15), (0.90, 0.90, 0.90)),
+    ('reid_black_green', (0.08, 0.08, 0.08), (0.10, 0.65, 0.15)),
+    ('reid_darkgreen', (0.05, 0.40, 0.10), (0.05, 0.40, 0.10)),
+    ('reid_teal', (0.10, 0.55, 0.45), (0.10, 0.55, 0.45)),
+]
+
 
 def garment_part(hsv):
     """Classify one texel of the MaleVisitor texture (OpenCV HSV, H 0-179).
@@ -165,15 +176,16 @@ def prepare(manifest, cache, output, offline):
         if texture is None:
             raise FileNotFoundError('MaleVisitor.png texture missing from the Fuel archive')
         texture_hsv = cv2.cvtColor(texture, cv2.COLOR_BGR2HSV)
-        for name, rgb in PATIENT_VARIANTS + PASSERBY_VARIANTS:
+        variants = [(n, rgb, rgb) for n, rgb in PATIENT_VARIANTS + PASSERBY_VARIANTS] + REID_DISTRACTOR_VARIANTS
+        for name, upper_rgb, lower_rgb in variants:
             target = stage / name
             shutil.copytree(male, target)
             obj = target / 'meshes/MaleVisitorStatic.obj'
             obj.write_text(garments(obj.read_text(), texture_hsv))
             mtl = target / 'meshes/MaleVisitorStatic.mtl'
             with mtl.open('a') as f:
-                color = ' '.join(str(c) for c in rgb)
-                for part in ('upper', 'lower'):
+                for part, rgb in (('upper', upper_rgb), ('lower', lower_rgb)):
+                    color = ' '.join(str(c) for c in rgb)
                     f.write(f'\nnewmtl clothing_{part}\nKa {color}\nKd {color}\nKs 0 0 0\nd 1\nillum 1\n')
             sdf = (target / 'model.sdf').read_text().replace('model://MaleVisitorOnPhone/', f'model://{name}/').replace('name="MaleVisitorOnPhone"', f'name="{name}"')
             (target / 'model.sdf').write_text(sdf)
@@ -206,7 +218,7 @@ def main():
     args = parser.parse_args()
     manifest = json.loads((PKG / 'config/public_assets.json').read_text())
     prepare(manifest, args.cache, args.output, args.offline)
-    print(f'Prepared {len(manifest["assets"])} source models and {len(PATIENT_VARIANTS)} patient and {len(PASSERBY_VARIANTS)} passer-by variants: {args.output}')
+    print(f'Prepared {len(manifest["assets"])} source models and {len(PATIENT_VARIANTS)} patient and {len(PASSERBY_VARIANTS)} passer-by and {len(REID_DISTRACTOR_VARIANTS)} re-id distractor variants: {args.output}')
 
 
 if __name__ == '__main__':
