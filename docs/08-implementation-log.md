@@ -1177,7 +1177,7 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 
 (QR판 수정 뒤 `main` 판독기만으로는 소형 0.25·0.30·0.32·0.35, 로비 0.30·0.32 25장, 나머지 0장.) 원인은 둘이었다.
 
-- **모듈 앨리어싱**: 처방 QR은 모듈당 약 3.5 px이다. 이 크기에서 OpenCV 4.6 `QRCodeDetector`는 모듈과 픽셀 격자의 위치 관계에 따라 같은 장면도 읽거나 못 읽는다. 합성 영상(실제 텍스처, 800x600, 약한 원근·회전, 40장씩)에서 2.6/3.0/3.5/4.3 px/모듈 판독이 1–31/40이었고, 같은 영상을 `cv2.wechat_qrcode_WeChatQRCode`(opencv contrib, CNN 모델 파일 없이)는 159/160 이상 읽었다(장당 5–84 ms). 기울기가 바뀌면 이 위치 관계가 바뀌어 0.25에서만 우연히 읽혔던 것이다.
+- **모듈 앨리어싱**: 처방 QR은 모듈당 약 3.5 px이다. 이 크기에서 OpenCV 4.6 `QRCodeDetector`는 모듈과 픽셀 격자의 위치 관계에 따라 같은 장면도 읽거나 못 읽는다. 합성 영상(실제 텍스처, 800x600, 약한 원근·회전, 40장씩)에서 2.6/3.0/3.5/4.3 px/모듈 판독이 1–31/40이었고, 같은 영상(표본화 3종 × 크기 4종, 480장)을 `cv2.wechat_qrcode_WeChatQRCode`(opencv contrib, CNN 모델 파일 없이)는 479장 읽었다(장당 평균 5–84 ms). 기울기가 바뀌면 이 위치 관계가 바뀌어 0.25에서만 우연히 읽혔던 것이다.
   - 수정: `delivery_mission/core/qr.py` `decode_qr`의 마지막 대체 경로로 WeChatQRCode를 쓴다(기존 세 방법이 읽으면 결과·속도 그대로). Ubuntu `python3-opencv`(이미 `exec_depend`)가 `libopencv-contrib`에 의존해 서버에 들어 있다. contrib가 없는 OpenCV에서는 이 단계를 건너뛴다. 단위 테스트 1개(3.2 px/모듈, 원근, 최근접 표본화 3장: 수정 전 실패, 수정 뒤 통과).
 - **QR판 뒷판 z-fighting**: 0.32 rad 이상에서는 판독기와 상관없이 QR 면의 삼각형 하나에 뒤쪽 어두운 판이 줄무늬로 비쳤다(화면 확인). QR 면과 뒷판 앞면 간격이 1 mm였다.
   - 수정: `generate_world.py` QR판 뒷판을 1 cm 뒤로(`-0.011` → `-0.02`), 두 월드 재생성. 텍스처는 그대로.
