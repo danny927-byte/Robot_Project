@@ -27,6 +27,17 @@ RPP와 MPPI는 2026-11-23 서버에서 각각 5바퀴를 측정했다. 결과와
 `target_not_found` 종료까지 기록한다. 로그의 `search strategy=...` 행에서
 라운드와 방문 순번을 확인할 수 있다.
 
+## 정면·측면 재관찰 장면 검증
+
+설계: `docs/superpowers/specs/2026-11-24-reobserve-scene-check-design.md`. 자산 준비(`prepare_assets.py`)와
+`colcon build` 뒤 저장소 루트에서 실행한다. 결과는 `results/reobserve/<시각>/`(Git 제외)에 남는다.
+
+1. `bash scripts/sim/reobserve_capture.sh` — `hospital_reobserve` 월드를 띄우고 `register`·`front`·`side`
+   세 프레임을 저장한 뒤 자기가 띄운 프로세스만 끈다. `ROS_DOMAIN_ID`·`GZ_PARTITION`은 실행마다 새로 정한다.
+2. `python3 scripts/sim/reobserve_compare.py results/reobserve/<시각>` — YOLO26n(`weights/yolo26n.onnx`)과
+   `appearance_features.yaml` 그대로 후보별 점수와 MATCH/HOLD를 `results.json`·`results.csv`,
+   주석 이미지와 하의 ROI 크롭으로 저장한다.
+
 ## 전체 배송 반복·실패 주입 하네스 (`demo_harness.py`)
 
 서버에서 저장소 루트, `colcon build` 뒤에 실행한다. 한 회는 `run_delivery_demo.sh` 1회(실행마다 새 `data_dir`, 전용 `ROS_DOMAIN_ID`·`GZ_PARTITION`, 띄운 프로세스 그룹만 정리)이고, 하네스는 이를 시나리오별로 차례로 반복해 결과를 모은다. 동시에 여러 회를 돌리지 않는다(소프트웨어 렌더링이라 real-time factor가 떨어져 시간 비교가 어려워진다).

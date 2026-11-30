@@ -131,6 +131,17 @@ def qr_model(name: str, spec) -> str:
             f"</size></box></geometry>{material((0.2, 0.2, 0.2))}</visual></link>{stand}</model>")
 
 
+def partitions_model(layout) -> str:
+    """Optional low screens ``partitions: {name: [x1, y1, x2, y2, height]}`` as one static model."""
+    parts = layout.get("partitions") or {}
+    if not parts:
+        return ""
+    color = layout.get("partition_color", (0.7, 0.7, 0.68))
+    links = "".join(box_link(name, (x2 - x1, y2 - y1, hgt), ((x1 + x2) / 2, (y1 + y2) / 2, hgt / 2, 0, 0, 0), color)
+                    for name, (x1, y1, x2, y2, hgt) in parts.items())
+    return f"<model name='partitions'><static>true</static>{links}</model>"
+
+
 DEFAULT_SIGN = (2, 0.08, 1.8)
 
 
@@ -138,7 +149,7 @@ def world_sdf(layout) -> str:
     name = layout["world_name"]
     # Passers-by are bystanders, not patients: kept apart from ``people`` (scenario, search, tests).
     humans = {**layout["people"], **layout.get("passersby", {})}
-    people = "".join(mannequin_model(n, p) for n, p in humans.items())
+    people = "".join(mannequin_model(n, p) for n, p in humans.items()) + partitions_model(layout)
     sx, sy, sz = layout.get("sign", DEFAULT_SIGN)
     boards = "".join(qr_model(n, q) for n, q in layout["qr_boards"].items())
     w, h = layout["size"]
@@ -185,6 +196,7 @@ def occupancy(layout) -> np.ndarray:
     W, H = int(round((w + 2 * margin) / res)), int(round((h + 2 * margin) / res))
     grid = np.full((H, W), 254, np.uint8)
     rects = wall_boxes(layout) + [tuple(v[:4]) for v in layout["furniture"].values()]
+    rects += [tuple(v[:4]) for v in (layout.get("partitions") or {}).values()]
     for x1, y1, x2, y2 in rects:
         c1, c2 = int(math.floor((x1 + margin) / res)), int(math.ceil((x2 + margin) / res))
         r1, r2 = int(math.floor((y1 + margin) / res)), int(math.ceil((y2 + margin) / res))

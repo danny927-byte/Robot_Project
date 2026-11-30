@@ -65,20 +65,32 @@ def unpack(data, output):
                 dest.write_bytes(z.read(info))
 
 
-# Solid clothing per patient (top and bottom the same colour, red/yellow/green).
-# Keep in sync with config/hospital_layout.yaml people.*.asset/upper/lower.
+# Clothing per patient as (name, upper RGB, lower RGB). Original three: top and bottom the
+# same colour (red/yellow/green). Keep in sync with config/*_layout.yaml people.*.asset/upper/lower.
 PATIENT_VARIANTS = [
-    ('patient_green', (0.10, 0.65, 0.15)),
-    ('patient_red', (0.85, 0.10, 0.10)),
-    ('patient_yellow', (0.90, 0.80, 0.10)),
+    ('patient_green', (0.10, 0.65, 0.15), (0.10, 0.65, 0.15)),
+    ('patient_red', (0.85, 0.10, 0.10), (0.85, 0.10, 0.10)),
+    ('patient_yellow', (0.90, 0.80, 0.10), (0.90, 0.80, 0.10)),
+    # Re-observation scene (config/hospital_reobserve_layout.yaml): same blue top, trousers differ.
+    ('patient_blue_black', (0.10, 0.30, 0.80), (0.05, 0.05, 0.05)),   # delivery target
+    ('patient_blue_beige', (0.10, 0.30, 0.80), (0.92, 0.88, 0.78)),   # look-alike
 ]
 
 # Corridor passers-by (config/hospital_lobby_layout.yaml passersby.*.asset). Neutral colours
 # that no patient wears, so a passer-by is never an appearance match for the delivery target.
 PASSERBY_VARIANTS = [
-    ('passerby_gray', (0.50, 0.50, 0.50)),
-    ('passerby_navy', (0.10, 0.15, 0.45)),
+    ('passerby_gray', (0.50, 0.50, 0.50), (0.50, 0.50, 0.50)),
+    ('passerby_navy', (0.10, 0.15, 0.45), (0.10, 0.15, 0.45)),
 ]
+
+
+def clothing_mtl(upper, lower):
+    """MTL text appended to MaleVisitorStatic.mtl: one solid material per garment."""
+    out = ''
+    for part, rgb in (('upper', upper), ('lower', lower)):
+        color = ' '.join(str(c) for c in rgb)
+        out += f'\nnewmtl clothing_{part}\nKa {color}\nKd {color}\nKs 0 0 0\nd 1\nillum 1\n'
+    return out
 
 
 def garment_part(hsv):
@@ -165,16 +177,14 @@ def prepare(manifest, cache, output, offline):
         if texture is None:
             raise FileNotFoundError('MaleVisitor.png texture missing from the Fuel archive')
         texture_hsv = cv2.cvtColor(texture, cv2.COLOR_BGR2HSV)
-        for name, rgb in PATIENT_VARIANTS + PASSERBY_VARIANTS:
+        for name, upper, lower in PATIENT_VARIANTS + PASSERBY_VARIANTS:
             target = stage / name
             shutil.copytree(male, target)
             obj = target / 'meshes/MaleVisitorStatic.obj'
             obj.write_text(garments(obj.read_text(), texture_hsv))
             mtl = target / 'meshes/MaleVisitorStatic.mtl'
             with mtl.open('a') as f:
-                color = ' '.join(str(c) for c in rgb)
-                for part in ('upper', 'lower'):
-                    f.write(f'\nnewmtl clothing_{part}\nKa {color}\nKd {color}\nKs 0 0 0\nd 1\nillum 1\n')
+                f.write(clothing_mtl(upper, lower))
             sdf = (target / 'model.sdf').read_text().replace('model://MaleVisitorOnPhone/', f'model://{name}/').replace('name="MaleVisitorOnPhone"', f'name="{name}"')
             (target / 'model.sdf').write_text(sdf)
             (target / 'model.config').write_text(model_config(name))
