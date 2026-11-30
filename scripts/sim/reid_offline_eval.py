@@ -119,6 +119,8 @@ def main():
     ap.add_argument("--dev", default="s0_baseline,s1_same_top")
     ap.add_argument("--fuse-w", type=float, default=0.5, help="fused = w * osnet + (1 - w) * hsv")
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--masks", type=Path, help="reid_sam2_masks.py output (<run>/sam2): adds hsv_sam2, the shipped "
+                    "HSV rule on pixels inside each person's SAM 2 mask only")
     ap.add_argument("--extra-match", action="append", default=[], metavar="NAME=YAML",
                     help="another HSV decision rule: the `matching:` section of YAML (features unchanged), "
                          "run through the same match_candidates as the node. Repeatable.")
@@ -134,7 +136,14 @@ def main():
         if efcfg.version != fcfg.version:
             raise SystemExit(f"{path}: feature settings differ from {args.features}; only `matching:` may change")
     global METHODS
-    METHODS = ("hsv",) + tuple(extra) + TUNED
+    METHODS = ("hsv",) + (("hsv_sam2",) if args.masks else ()) + tuple(extra) + TUNED
+
+    def sam_masks(rec, dets):
+        """Exclusion masks (non-zero = not this person) from the SAM 2 cache; boxes must match the detections."""
+        z = np.load(args.masks / rec["scene"] / f"{rec['frame']}.npz")
+        if len(z["boxes"]) != len(dets) or not np.allclose(z["boxes"], [d.bbox for d in dets], atol=1.0):
+            raise SystemExit(f"SAM 2 cache boxes differ from detections: {rec['scene']}/{rec['frame']}")
+        return [(~m).astype(np.uint8) for m in z["masks"]]
     det = OnnxPersonDetector(args.detector)
     emb = OnnxReidEmbedder(args.reid)
     recs = [json.loads(line) for line in (args.run / "frames.jsonl").read_text().splitlines() if line.strip()]
@@ -144,6 +153,7 @@ def main():
     if len(rdets) != 1:
         raise SystemExit(f"registration frame has {len(rdets)} people")
     ref_hsv = extract_appearance(img, rdets[0].bbox, fcfg)
+    ref_sam = extract_appearance(img, rdets[0].bbox, fcfg, occlusion_mask=sam_masks(reg, rdets)[0]) if args.masks else None
     ref_emb = emb.embed(img, rdets[0].bbox)
 
     rows, skipped = [], defaultdict(int)
@@ -171,8 +181,17 @@ def main():
         model_of = {p["entity"]: p["model"] for p in r["people"]}
         parts = {labels[int(c.observation_id)]: cmp.part_scores for c, cmp in hres.ranked + hres.unobservable}
         hsvlike = {}
-        for name, cfg in (("hsv", mcfg),) + tuple(extra.items()):
-            res = match_candidates(ref_hsv, cands, cfg)
+        variants = [("hsv", mcfg, ref_hsv, cands)] + [(k, c, ref_hsv, cands) for k, c in extra.items()]
+        if args.masks:
+            t0 = time.perf_counter()
+            sam_c = [Candidate(str(i), extract_appearance(img, d.bbox, fcfg, occlusion_mask=m), d.bbox)
+                     for i, (d, m) in enumerate(zip(dets, sam_masks(r, dets)))]
+            timing["hsv_sam2_feature"].append(time.perf_counter() - t0)
+            variants.append(("hsv_sam2", mcfg, ref_sam, sam_c))
+        parts_by = {}
+        for name, cfg, ref_x, cands_x in variants:
+            res = match_candidates(ref_x, cands_x, cfg)
+            parts_by[name] = {labels[int(c.observation_id)]: cmp.part_scores for c, cmp in res.ranked + res.unobservable}
             hsvlike[name] = (res.decision, labels[int(res.best.observation_id)] if res.best else None, res.best_score,
                              res.margin, res.reason, [(labels[int(c.observation_id)], cmp.score) for c, cmp in res.ranked])
         hsv_score = {c.observation_id: cmp.score for c, cmp in hres.ranked}
@@ -191,7 +210,7 @@ def main():
         rows.append({
             "scene": r["scene"], "frame": r["frame"], "split": "dev" if r["scene"] in dev else "test",
             "n_det": len(dets), "labels": labels, "target_visible": "patient_a" in labels,
-            "hsvlike": hsvlike, "model_of": model_of, "parts": parts,
+            "hsvlike": hsvlike, "model_of": model_of, "parts": parts, "parts_by": parts_by,
             "ranked": ranked,
         })
 
@@ -230,7 +249,7 @@ def main():
                     reason = ""
                 oc = outcome(dec, ch, r["target_visible"])
                 model = "target" if ch == "patient_a" else r["model_of"].get(ch, ch or "")
-                ps = r["parts"].get(ch, {}) if ch else {}
+                ps = r["parts_by"].get(m, r["parts"]).get(ch, {}) if ch else {}   # HSV parts of the chosen one
                 if oc == "wrong_match":
                     wrong_by[(m, model, "visible" if r["target_visible"] else "absent")] += 1
                 rank1 = (rk[0][0] == "patient_a") if (rk and r["target_visible"]) else None
