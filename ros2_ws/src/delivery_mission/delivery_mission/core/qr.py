@@ -3,7 +3,8 @@
 ``encode_qr`` makes the textures placed in the Gazebo world and the test
 images. ``decode_qr`` reads a camera frame (bgr8 or mono8). Rendered Gazebo
 frames (640x480, ogre, software rendering) decoded at the reception and
-pharmacy poses on 2026-11-20; other distances/angles are untested (docs/08).
+pharmacy poses on 2026-11-20. When OpenCV's QRCodeDetector fails, cropped/enlarged codes and
+then WeChatQRCode (opencv contrib, part of Ubuntu's python3-opencv) are tried (docs/08).
 """
 from __future__ import annotations
 
@@ -48,7 +49,36 @@ def decode_qr(image: np.ndarray) -> List[str]:
         # up 0.25 rad in the lobby world, 800x600, 2026-11-28). Decoding a crop around each located
         # code, enlarged 2x, reads it.
         texts = _decode_located_crops(gray)
+    if not texts:
+        # At ~3-4 px/module the rendered modules alias with the pixel grid and QRCodeDetector reads
+        # roughly half the frames, depending on sub-pixel placement (TurtleBot 4 camera tilt changes,
+        # 2026-11-30). WeChatQRCode (opencv contrib, ZXing-style binarizer) reads them.
+        texts = _decode_wechat(gray)
     return texts
+
+
+_WECHAT = None
+
+
+def _decode_wechat(gray: np.ndarray) -> List[str]:
+    """WeChatQRCode without its CNN models (no model files needed). Empty if contrib is missing."""
+    global _WECHAT
+    if _WECHAT is None:
+        factory = getattr(cv2, "wechat_qrcode_WeChatQRCode", None)
+        if factory is None:
+            _WECHAT = False
+        else:
+            try:
+                _WECHAT = factory()
+            except cv2.error:
+                _WECHAT = False
+    if _WECHAT is False:
+        return []
+    try:
+        decoded, _points = _WECHAT.detectAndDecode(gray)
+    except cv2.error:
+        return []
+    return list(dict.fromkeys(t for t in decoded if t))
 
 
 def _decode_located_crops(gray: np.ndarray) -> List[str]:
