@@ -134,10 +134,11 @@ def qr_model(name: str, spec) -> str:
 DEFAULT_SIGN = (2, 0.08, 1.8)
 
 
-def world_sdf(layout) -> str:
+def world_sdf(layout, decor: bool = False) -> str:
+    """World SDF. ``decor`` adds the layout's ``decor`` people (``<world_name>_decor.sdf``)."""
     name = layout["world_name"]
     # Passers-by are bystanders, not patients: kept apart from ``people`` (scenario, search, tests).
-    humans = {**layout["people"], **layout.get("passersby", {})}
+    humans = {**layout["people"], **layout.get("passersby", {}), **(layout.get("decor", {}) if decor else {})}
     people = "".join(mannequin_model(n, p) for n, p in humans.items())
     sx, sy, sz = layout.get("sign", DEFAULT_SIGN)
     boards = "".join(qr_model(n, q) for n, q in layout["qr_boards"].items())
@@ -252,6 +253,10 @@ def main() -> int:
     (PKG / "worlds").mkdir(exist_ok=True)
     sdf = PKG / "worlds" / f"{layout['world_name']}.sdf"
     sdf.write_text(world_sdf(layout), encoding="utf-8")
+    if layout.get("decor"):
+        decor = PKG / "worlds" / f"{layout['world_name']}_decor.sdf"
+        decor.write_text(world_sdf(layout, decor=True), encoding="utf-8")
+        print(f"wrote {decor.relative_to(REPO)}")
     pgm, yml = write_map(layout, PKG / "maps")
     payloads = write_qr_models(layout, PKG / "models")
     print(f"wrote {sdf.relative_to(REPO)}")

@@ -122,3 +122,23 @@ def test_summarize_counts(tmp_path):
     assert "- `b`: `failed preparation_timeout`" in text
     text2 = summarize([bad], "failed", "preparation_timeout")
     assert "| 1 / 1 |" in text2 and "기대와 다른" not in text2
+
+
+def test_passerby_distance_and_recoveries_until_terminal(tmp_path):
+    walker = "[passerby_walker.py-9] [INFO] [{:.6f}] [passerby_walker]: passerby_dist {}"
+    beh = "[behavior_server-17] [INFO] [{:.6f}] [behavior_server]: Running {}"
+    lines = DONE_LOG[:6] + [
+        walker.format(120.0, "passerby_1: min=infm paused=0.0s passerby_2: min=3.10m paused=0.0s"),
+        beh.format(125.0, "spin"),
+        walker.format(130.0, "passerby_1: min=1.25m paused=0.5s passerby_2: min=0.95m paused=1.0s"),
+    ] + DONE_LOG[6:-3] + [
+        DONE_LOG[-3],
+        walker.format(250.0, "passerby_1: min=0.40m paused=9.0s passerby_2: min=0.95m paused=1.0s"),
+        beh.format(251.0, "backup"),
+    ] + DONE_LOG[-2:]
+    rec = parse_run(write_run(tmp_path, "walk", lines))
+    assert rec.state == "done"
+    assert rec.passerby_min_m == 0.95          # lines after `done` (return home) are ignored
+    assert rec.passerby_paused_s == 1.5
+    assert rec.recoveries == "spin"
+    assert "행인 최소 거리" in summarize([rec])

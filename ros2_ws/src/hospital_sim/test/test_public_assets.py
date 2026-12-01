@@ -69,7 +69,7 @@ class PublicAssetTests(unittest.TestCase):
                     self.assertIn(spec['asset'], patients)
                     self.assertEqual(tuple(spec['upper']), patients[spec['asset']])
                     self.assertEqual(tuple(spec['lower']), patients[spec['asset']])
-            for name, spec in layout.get('passersby', {}).items():
+            for name, spec in {**layout.get('passersby', {}), **layout.get('decor', {})}.items():
                 with self.subTest(layout=layout_file, passerby=name):
                     self.assertIn(spec['asset'], passersby)
 

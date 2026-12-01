@@ -45,13 +45,40 @@ people:
     lower: [0.9, 0.8, 0.1]
     asset: patient_yellow
 # Standing bystanders in the corridor. Not patients: no seat, never a delivery target.
+# `walk` (optional): scripts/passerby_walker.py moves them back and forth along `path` once the robot
+# leaves for the pharmacy (launch walkers:=true). `pose` is the standing pose otherwise (walkers:=false,
+# the scene of all runs before 2026-12-01). Walkers never enter the waiting room.
 passersby:
   passerby_1:
     pose: [8.0, 13.0, 1.5708]
     asset: passerby_gray
+    walk:   # head-on: up and down the corridor centre line
+      path: [[9.0, 16.0], [9.0, 7.0]]
+      speed: 0.8
+      pause_dist: 0.8
   passerby_2:
     pose: [10.0, 16.0, -1.5708]
     asset: passerby_navy
+    walk:   # crossing: across the lobby in front of the corridor entrance
+      path: [[11.0, 4.8], [6.8, 4.8]]
+      speed: 0.6
+      pause_dist: 0.8
+# Static decor people, only in worlds/hospital_lobby_decor.sdf (launch decor:=true). Out of the robot's
+# paths, outside the waiting room and out of the home camera view (registration fails on a second
+# person: multiple_people, server 2026-12-01). Not in the static map: the lidar sees them like passers-by.
+decor:
+  decor_visitor_1:   # lobby, south-west corner beside the entrance (90 deg right of the home camera)
+    pose: [1.0, 0.6, 1.5708]
+    asset: visitor_brown
+  decor_visitor_2:   # lobby, against the waiting-room wall (90 deg left of the home camera)
+    pose: [1.0, 5.4, -1.5708]
+    asset: visitor_white
+  decor_nurse:       # corridor, leaning on the east wall
+    pose: [11.0, 12.5, 3.1416]
+    asset: nurse_blue
+  decor_waiting:     # corridor, west wall beside the pharmacy door
+    pose: [6.9, 17.2, 0.0]
+    asset: passerby_gray
 qr_boards:
   qr_prescription:
     pose: [2.5, 2.6, 1.0, 3.1416]

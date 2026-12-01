@@ -1191,3 +1191,51 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 - 기울기를 바꾼 TB4로 전체 배송은 하지 않았다(등록 자세 QR만 확인). 기울기는 0.25 rad 그대로 둔다. 로비 전신 상자가 0.30에서만 나왔던 것(2026-11-30 TB4 절)은 다시 보지 않았다.
 - 약 봉투 QR(약국 자세)의 기울기별 판독, MPPI·DWB 반복 횟수(각 2회).
 - WeChatQRCode는 기존 방법이 모두 실패할 때만 돈다. 그때 한 장에 기존 방법 약 200 ms가 먼저 든다.
+
+## 움직이는 행인 + 장식 인물에서 RPP vs MPPI 전체 배송 5회 — 2026-12-01
+
+브랜치 `claude/project-thread-3slutk` 1e4038e. 연구 초점을 VLM 판정에서 "움직이는 사람이 있는 복도에서 Nav2 제어기 비교"로 옮겼다(VLM은 시연 판정에서 뺌, SAM 2는 오프라인 비교 결과로만 사용).
+
+**장면** (`hospital_lobby_layout.yaml`, `walkers:=true decor:=true`, 기본값은 둘 다 false라 이전 실행과 같은 장면)
+
+- `scripts/passerby_walker.py`: `passersby.*.walk` 경로를 시뮬레이션 시간으로 왕복. 로봇이 약국으로 출발(`to_pharmacy`)할 때 시작하고 그전에는 레이아웃 `pose`에 서 있다. `/world/<w>/set_pose`를 gz-transport Python(서버에서 사용 확인)으로 10 Hz 호출.
+  - passerby_1: 복도 중앙 (9,16)↔(9,7), 0.8 m/s, 로봇과 정면으로 마주침
+  - passerby_2: 로비 (11,4.8)↔(6.8,4.8), 0.6 m/s, 복도 입구 앞을 가로지름
+  - 로봇이 행인 정면 0.8 m(중심 간) 안이면 행인이 멈춘다. 정적 모델을 순간이동하므로 겹치면 물리가 로봇을 민다.
+  - 평가 전용: 행인–`base_link`(AMCL `map` TF) 중심 간 최소 거리와 멈춤 시간을 1 s마다 `passerby_dist`로 로그. 로봇 제어에는 쓰지 않는다.
+- 장식 인물 4명(`decor`, `worlds/hospital_lobby_decor.sdf`, 지도에는 없음): 로비 입구 양쪽 구석 (1.0,0.6)·(1.0,5.4), 복도 동쪽 벽 간호사 (11.0,12.5), 약국 문 옆 (6.9,17.2). 색 변형 `nurse_blue`·`visitor_white`·`visitor_brown` 추가(`prepare_assets.py` 재실행 필요). 테스트가 home·관찰 지점 카메라 시야(벽 가림 포함) 밖, 대기실 밖, 행인 경로에서 1.5 m 이상인지 확인한다.
+- 첫 실행 실패와 수정: 처음에는 행인 노드가 시작하자마자 passerby_2를 경로 시작점 (11,4.8)에 세웠고, home 카메라에 patient_a 뒤로 보여 등록이 `appearance_registration_failed:multiple_people:2`로 끝났다(`~/Robot_Project-walkers/data/runtime/demo/20261201-202830/launch.log` 213–214행). 출발 전에는 원래 자리에 두도록 고쳤다.
+
+**서버 점검** (headless, 소프트웨어 렌더링)
+
+- 라이다: passerby_2를 로봇 1.5 m 앞 (2.5,3.0)에 세우면 −5…−3°에서 1.46–1.47 m, +5…+6°에서 1.49 m(두 다리). 치우면 4.4–4.6 m. 0°는 다리 사이라 4.74 m.
+- 행인+장식: `/scan` 9.80 Hz, `/camera/image` 9.05 Hz, RTF 평균 0.963(297 표본). home 프레임에는 patient_a만 보임.
+- 테스트: hospital_sim 39 통과(1 건너뜀: decor 없는 레이아웃), `test_demo_log_parse.py` 7 통과.
+
+**결과** (`python3 scripts/sim/demo_harness.py walk_rpp walk_mppi --runs 5 --extra layout:=hospital_lobby_layout.yaml`, 원본 `~/Robot_Project-walkers/results/demo/20261201-204845/summary.md`·`runs.csv`, 구간 시간 `results/demo/legs_20261201-204845.txt`, 실행 폴더 `data/runtime/demo/20261201-{204845,205345,205848,210402,210907}`(RPP)·`{211416,211917,212419,212923,213425}`(MPPI))
+
+| 항목 | RPP | MPPI |
+|---|---|---|
+| 성공 | 5/5 | 5/5 |
+| 미션 시간 (실제 s) | 175.6–190.0, 평균 182.6 | 177.7–180.2, 평균 178.7 |
+| 약국 구간 (sim s, to_pharmacy → wait_ready) | 78.8–80.1 | 78.7–81.1 |
+| 대기실 이동 + obs_1 도착 (sim s) | 66.1–78.2 | 66.8–69.2 |
+| passerby_1 최소 거리 (중심 간, m) | 0.43–0.54 | 0.56–0.83 |
+| passerby_2 최소 거리 (m) | 0.77–1.11 | 0.77–1.18 |
+| 행인 멈춤 합계 (s) | 4.7–17.0 | 0.0–6.0 |
+| Nav2 회복 동작 | spin 2회(2개 실행) | 0 |
+| "collision ahead" 경고가 난 실행 | 3 | 0 |
+| Failed to make progress | 0 | 0 |
+| 출발점 복귀 (성공 / 오차) | 5/5, 0.091–0.128 m | 5/5, 0.066–0.135 m |
+| MATCH 점수 | 0.874–0.882 | 0.876–0.883 |
+
+- 차이는 약국 → 대기실 구간(복도를 내려오며 passerby_1과 마주침)에서 났다. RPP 3회(205848, 210402, 210907)에서 `RegulatedPurePursuitController detected collision ahead!`가 반복됐고(205848 `launch.log` 413행부터), 그중 2회 spin(1.57 rad)이 돌았다(205848 457–461행). 이때 passerby_1이 16–17 s 멈춰, 행인과 로봇이 서로 길을 막고 기다린 것으로 본다.
+- MPPI는 더 일찍 비켜 갔다: passerby_1 최소 거리가 넓고, 경고·회복 0, 미션 시간 범위 2.5 s(RPP 14.4 s).
+- 구간별 sim/real 비율 0.983–0.988(10회). 측정 중 `/stats`는 수집하지 않았다.
+- 종료 시 `process has died`·Traceback은 모두 `done` 이후 하네스 정리 중에 나왔다(gz −11 포함, 기존 노드 종료 처리).
+
+**미확인**
+
+- 접촉 여부: RPP는 5회 모두 중심 간 0.43–0.54 m. 로봇 반경 0.2 m, 행인 충돌 박스는 원점에서 최대 0.34 m라 방향에 따라 닿았을 수 있다. 로봇이 밀린 흔적(복귀 오차, 진행 실패)은 없다. 거리는 AMCL 추정 위치 기준이며, 확정하려면 gz contact 센서나 실제 자세 기록이 필요하다.
+- 행인 없는 같은 레이아웃의 비교 기준은 장식 인물·patient_a 위치(2026-11-29 이동)가 달라 직접 비교하지 않았다.
+- 행인이 미끄러지듯 움직인다(걷기 애니메이션 없음, Gazebo actor 미사용). 각 5회라 분포는 거칠다.

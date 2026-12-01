@@ -212,6 +212,68 @@ class LayoutChecks:
                 gap = max(x - PASSERBY_HALF_WIDTH - x_left, x_right - (x + PASSERBY_HALF_WIDTH))
                 self.assertGreaterEqual(gap, PASSING_GAP, f"{name} blocks the corridor")
 
+    def _wall_blocks(self, a, b):
+        """True if a wall rectangle crosses the segment a-b (walls are taller than every camera)."""
+        n = max(2, int(math.dist(a, b) / 0.02))
+        for x1, y1, x2, y2 in gw.wall_boxes(self.layout):
+            for i in range(1, n):
+                x, y = a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n
+                if x1 <= x <= x2 and y1 <= y <= y2:
+                    return True
+        return False
+
+    def test_decor_people_out_of_view_and_paths(self):
+        decor = self.layout.get("decor", {})
+        if not decor:
+            self.skipTest("no decor in this layout")
+        with open(os.path.join(PKG, "worlds", f"{self.world_name}_decor.sdf"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), gw.world_sdf(self.layout, decor=True), "re-run generate_world.py")
+        locs = self.layout["locations"]
+        # Where the robot looks for people: registration at home, the waiting-room views.
+        views = [locs["home"]] + [v for k, v in locs.items() if k.startswith("obs_") or k == "waiting_room"]
+        walks = [s["walk"]["path"] for s in self.layout.get("passersby", {}).values() if "walk" in s]
+        free = self.pgm == 254
+        for name, spec in decor.items():
+            x, y, _ = spec["pose"]
+            with self.subTest(decor=name):
+                self.assertNotIn(name, self.layout["people"])
+                row, col = self.cell(x, y)
+                self.assertTrue(free[row, col], f"{name} stands inside a wall or furniture")
+                self.assertFalse(0 < x < 6.5 and 6 < y < 12, f"{name} is in the waiting room")
+                for robot, prof in ROBOTS.items():
+                    for view in views:
+                        uvd = project(view, prof["camera"], (x, y, 1.0))
+                        visible = in_image(prof["camera"], (uvd[0], prof["camera"]["height"] / 2, uvd[2]))
+                        self.assertFalse(visible and not self._wall_blocks(view[:2], (x, y)),
+                                         f"{name} visible to {robot} from {view}")
+                for path in walks:
+                    for (x0, y0), (x1, y1) in zip(path, path[1:]):
+                        t = max(0.0, min(1.0, ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0))
+                                         / max(1e-9, (x1 - x0) ** 2 + (y1 - y0) ** 2)))
+                        d = math.dist((x, y), (x0 + t * (x1 - x0), y0 + t * (y1 - y0)))
+                        self.assertGreater(d, 1.5, f"{name} stands on a walker path")
+
+    def test_walk_paths_stay_free_and_out_of_the_waiting_room(self):
+        free = self.pgm == 254
+        seats = [s["seat"][:2] for s in self.layout["people"].values() if "seat" in s]
+        seats += [s["pose"][:2] for n, s in self.layout["people"].items() if "seat" not in s and n != "patient_a"]
+        for name, spec in self.layout.get("passersby", {}).items():
+            if "walk" not in spec:
+                continue
+            path = spec["walk"]["path"]
+            with self.subTest(passerby=name):
+                self.assertGreater(spec["walk"]["speed"], 0)
+                for (x0, y0), (x1, y1) in zip(path, path[1:]):
+                    n = max(1, int(math.dist((x0, y0), (x1, y1)) / self.res))
+                    for i in range(n + 1):
+                        x, y = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
+                        r = PASSERBY_HALF_WIDTH
+                        for px, py in ((x, y), (x - r, y), (x + r, y), (x, y - r), (x, y + r)):
+                            row, col = self.cell(px, py)
+                            self.assertTrue(free[row, col], f"{name} walks into a wall at ({px:.2f}, {py:.2f})")
+                        for sx, sy in seats:   # keep away from the seated patients (re-identification scene)
+                            self.assertGreater(math.dist((x, y), (sx, sy)), 2.0, f"{name} passes a patient")
+
 
 class SmallHospitalLayoutTests(LayoutChecks, unittest.TestCase):
     LAYOUT_FILE = "hospital_layout.yaml"
