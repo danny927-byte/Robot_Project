@@ -179,7 +179,7 @@ def make_guidance(rec: Record, backend: Optional[Backend], timeout_s: float = 30
     t0 = clock()
     try:
         text = backend.generate(rec, timeout_s).strip()
-    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, RuntimeError) as exc:
+    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError, RuntimeError) as exc:
         return Guidance(fallback, "template", f"llm_error:{type(exc).__name__}:{str(exc)[:80]}",
                         clock() - t0, backend.name)
     latency = clock() - t0

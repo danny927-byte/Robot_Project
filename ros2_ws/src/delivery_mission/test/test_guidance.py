@@ -63,7 +63,8 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(g.source, "template")
 
     def test_errors_and_slow_replies_fall_back(self):
-        for exc in (urllib.error.URLError("down"), TimeoutError("slow"), ValueError("bad json"), KeyError("text")):
+        for exc in (urllib.error.URLError("down"), TimeoutError("slow"), ValueError("bad json"), KeyError("text"),
+                    TypeError("list indices")):
             with self.subTest(exc=type(exc).__name__):
                 g = G.make_guidance(self.rec, FakeBackend(exc=exc))
                 self.assertEqual(g.source, "template")
