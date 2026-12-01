@@ -57,6 +57,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("headless", default_value="true", description="true: gz sim -s (no GUI)"),
         DeclareLaunchArgument("scenario", default_value="true", description="move patient_a to the waiting room"),
+        DeclareLaunchArgument("decor", default_value="false",
+                              description="world with the layout's decor people (<world>_decor.sdf)"),
         DeclareLaunchArgument("walkers", default_value="false",
                               description="move passers-by that have a walk block in the layout"),
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml",
@@ -76,7 +78,10 @@ def _launch_setup(context):
     assets = os.path.join(share, "models", "public_assets")
     if not os.path.isfile(os.path.join(assets, "READY.json")):
         raise RuntimeError("Public models missing. Run python3 ros2_ws/src/hospital_sim/scripts/prepare_assets.py, then rebuild hospital_sim")
-    world = os.path.join(share, "worlds", f"{layout['world_name']}.sdf")
+    decor = LaunchConfiguration("decor").perform(context).lower() in ("true", "1")
+    world = os.path.join(share, "worlds", f"{layout['world_name']}{'_decor' if decor else ''}.sdf")
+    if not os.path.isfile(world):
+        raise RuntimeError(f"{world} missing (decor:=true needs a layout with a decor block)")
     sx, sy, syaw = layout["robot_spawn"]
     headless = LaunchConfiguration("headless")
     sim_time = {"use_sim_time": True}

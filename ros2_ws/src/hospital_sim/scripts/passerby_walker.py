@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Moving passers-by (simulation side only) and their distance to the robot (evaluation only).
 
-Each entry of ``passersby`` in the layout that has a ``walk`` block walks back and forth along
+Each entry of ``passersby`` in the layout that has a ``walk`` block stands at its layout ``pose`` and then walks back and forth along
 ``walk.path`` at ``walk.speed`` m/s, starting ``walk.start_delay_s`` after the mission reaches
 ``start_on_state`` (default ``to_pharmacy``, the robot leaving for the pharmacy). Poses are set
 with the Gazebo ``set_pose`` service at ``rate_hz`` (gz-transport Python bindings; falls back to
@@ -88,8 +88,8 @@ class Walkers(Node):
         from delivery_interfaces.msg import DeliveryStatus
         self.create_subscription(DeliveryStatus, "/delivery/status", self._on_status, qos)
         self.create_timer(1.0 / self.get_parameter("rate_hz").value, self._tick)
-        for name, w in self.walkers.items():  # stand at the path start until the mission starts
-            self._set_pose(name, *walk_pose(w["path"], w["speed"], 0.0))
+        # Until the mission starts the walkers stand at their layout pose (the world file). Moving them to the
+        # path start earlier put passerby_2 in the home camera view and registration saw two people.
         self.get_logger().info(f"passerby_walker: {', '.join(self.walkers) or 'no walkers'} "
                                f"({'gz-transport' if self._gz else 'gz CLI'})")
 
@@ -169,8 +169,12 @@ def main():
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except Exception as exc:  # noqa: BLE001 - e.g. RCLError "context is not valid" on launch shutdown
+        if rclpy.ok():
+            raise
+        print(f"passerby_walker: spin stopped at shutdown ({type(exc).__name__})", flush=True)
     finally:
-        node.get_logger().info("passerby_summary " + node._summary())
+        print("[passerby_walker]: passerby_summary " + node._summary(), flush=True)
         node.destroy_node()
         rclpy.try_shutdown()
 

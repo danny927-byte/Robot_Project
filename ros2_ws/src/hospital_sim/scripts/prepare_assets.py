@@ -78,6 +78,10 @@ PATIENT_VARIANTS = [
 PASSERBY_VARIANTS = [
     ('passerby_gray', (0.50, 0.50, 0.50)),
     ('passerby_navy', (0.10, 0.15, 0.45)),
+    # Decor people (hospital_lobby_layout.yaml decor.*): scrubs, white coat, brown jacket.
+    ('nurse_blue', (0.55, 0.75, 0.90)),
+    ('visitor_white', (0.92, 0.92, 0.92)),
+    ('visitor_brown', (0.40, 0.28, 0.18)),
 ]
 
 

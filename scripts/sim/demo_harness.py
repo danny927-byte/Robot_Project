@@ -49,9 +49,9 @@ SCENARIOS: Dict[str, Scenario] = {
     "normal": Scenario("기본 설정(RPP, fixed 탐색) 전체 배송"),
     "mppi": Scenario("MPPI 제어기 전체 배송", ("controller:=mppi",)),
     "dwb": Scenario("DWB 제어기 전체 배송", ("controller:=dwb",)),
-    # Moving passers-by (lobby layout walk blocks): RPP vs MPPI. Use with --extra layout:=hospital_lobby_layout.yaml.
-    "walk_rpp": Scenario("행인 이동 + RPP 전체 배송", ("walkers:=true", "controller:=rpp")),
-    "walk_mppi": Scenario("행인 이동 + MPPI 전체 배송", ("walkers:=true", "controller:=mppi")),
+    # Moving passers-by + static decor people (lobby layout walk/decor blocks): RPP vs MPPI. Use with --extra layout:=hospital_lobby_layout.yaml.
+    "walk_rpp": Scenario("행인 이동 + RPP 전체 배송", ("walkers:=true", "decor:=true", "controller:=rpp")),
+    "walk_mppi": Scenario("행인 이동 + MPPI 전체 배송", ("walkers:=true", "decor:=true", "controller:=mppi")),
     "coverage_cost": Scenario("coverage_cost 탐색 전략 전체 배송", ("search_strategy:=coverage_cost",)),
     "prep_timeout": Scenario(
         "조제 시간 초과 실패 경로: 약국 조제 600 s, 미션 대기 한도 30 s → failed 후 출발점 복귀",

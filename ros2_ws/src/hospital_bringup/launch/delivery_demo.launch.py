@@ -66,6 +66,7 @@ def generate_launch_description():
         DeclareLaunchArgument("headless", default_value="true"),
         DeclareLaunchArgument("search_strategy", default_value="fixed", choices=["fixed", "coverage_cost"]),
         DeclareLaunchArgument("walkers", default_value="false", description="moving passers-by (layout walk blocks)"),
+        DeclareLaunchArgument("decor", default_value="false", description="static decor people (layout decor block)"),
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
         DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
@@ -77,7 +78,8 @@ def generate_launch_description():
                                  launch_arguments={"headless": LaunchConfiguration("headless"),
                                                    "layout": layout_name,
                                                    "robot": LaunchConfiguration("robot"),
-                                                   "walkers": LaunchConfiguration("walkers")}.items()),
+                                                   "walkers": LaunchConfiguration("walkers"),
+                                                   "decor": LaunchConfiguration("decor")}.items()),
         # Give Gazebo time to start and the robot to spawn before localisation starts.
         TimerAction(period=8.0, actions=[
             IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "nav2.launch.py")),
