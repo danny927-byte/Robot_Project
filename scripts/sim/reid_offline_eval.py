@@ -145,6 +145,8 @@ def main():
     def sam_masks(rec, dets):
         """Exclusion masks (non-zero = not this person) from the SAM 2 cache; boxes must match the detections."""
         z = np.load(args.masks / rec["scene"] / f"{rec['frame']}.npz")
+        if len(z["boxes"]) == len(dets) == 0:
+            return []
         if len(z["boxes"]) != len(dets) or not np.allclose(z["boxes"], [d.bbox for d in dets], atol=1.0):
             raise SystemExit(f"SAM 2 cache boxes differ from detections: {rec['scene']}/{rec['frame']}")
         return [(~m).astype(np.uint8) for m in z["masks"]]
