@@ -1374,3 +1374,13 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 **Gemini**
 
 - 키(AI Studio 무료 등급)는 `~/.config/robot_project/gemini_api_key`에 사용자가 저장했다. `gemini-robotics-er-2-preview`는 무료 등급 일일 한도가 모델당 20회(429 응답의 `GenerateRequestsPerDayPerProjectPerModel-FreeTier` 20)라 첫 세트 23장에서 멈췄다. `gemini-3.8-flash`는 503(수요 과다). `gemini-3-flash-preview`로 첫 세트와 새 장면 전체를 돌리는 중이다.
+
+**Gemini 비교 중단 (2026-12-01, 사용자 결정)**: 무료 등급 일일 한도(모델당 20회) 때문에 319장 비교가 일주일 안에 어려워 접었다. 받은 답은 모두 첫 장면(s0 기준, 가장 쉬운 장면)뿐이라 다른 방법과 비교하지 않는다. 원본 `data/runtime/reid/full-20261130/gemini/gemini-robotics-er-2-preview.jsonl`(23장), `data/runtime/reid/full-20261130/gemini/gemini-3-flash-preview.jsonl`(25장), 채점 `data/runtime/reid/full-20261130/gemini/*_summary.md`(`reid_gemini_eval.py --cached-only`, 추가 전송 없음).
+
+| 모델 | 프레임 | 정답 MATCH | 오인계 | 대상 없을 때 HOLD | 응답 p50 / p95 |
+|---|---|---|---|---|---|
+| gemini-robotics-er-2-preview | 23 | 10/10 | 1 | 12/13 | 3.3 / 4.0 s |
+| gemini-3-flash-preview | 25 | 10/10 | 1 | 14/15 | 3.1 / 10.2 s |
+
+- 두 모델의 오인계 1회는 같은 프레임에서 정답 라벨이 없는 인물(화면 가장자리)을 고른 것이다(`*_frames.csv`의 chosen_model unknown).
+- 답에는 "1번이 등록 환자와 같은 밝은 초록 상의·바지" 같은 이유 문장이 붙는다(시연용 설명 예시).

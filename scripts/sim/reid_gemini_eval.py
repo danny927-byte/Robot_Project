@@ -91,6 +91,7 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--min-interval", type=float, default=6.0, help="seconds between requests (free-tier rate limit)")
     ap.add_argument("--list-models", action="store_true")
+    ap.add_argument("--cached-only", action="store_true", help="score only frames already answered; send nothing")
     args = ap.parse_args()
     if args.list_models:
         for m in call("models?pageSize=200").get("models", []):
@@ -128,6 +129,8 @@ def main() -> int:
         if "ambiguous" in labels:
             continue
         key = f"{r['scene']}/{r['frame']}"
+        if key not in cache and args.cached_only:
+            continue
         if key not in cache:
             frame = numbered(img, dets)
             cv2.imwrite(str(out / "images" / f"{key.replace('/', '__')}.png"), frame)
