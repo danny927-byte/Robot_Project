@@ -1350,3 +1350,27 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 - 기본 특징의 오인계는 모두 어두운 초록 상의·초록 하의 인물(hsv 16, hsv_sam2 17)이었다. 밝기 3구간에서는 네 방법 모두 오인계 0이었다. 첫 세트 결과를 보고 고른 설정이 새 장면에서도 유지됐다.
 - 이 세트에는 똑같은 옷 장면이 없다. OSNet·결합 행은 이 세트에 개발 장면이 없어 임계값이 의미 없으므로 보지 않는다.
 - 수정: 사람이 0명인 프레임에서 SAM 2 캐시 비교가 실패하던 문제(`reid_offline_eval.py`).
+
+## 유채색 밝기 3구간 기본값 적용과 재식별 장면 전체 배송 — 2026-12-01
+
+브랜치 `claude/project-thread-58ohc1`. `config/appearance_features.yaml`과 `FeatureConfig` 기본값의 `chroma_val_bins`를 3으로 바꿨다(특징 버전이 바뀌어 이전 등록 특징은 비교하지 않고 거부된다. 배송마다 새로 등록하므로 데모에는 영향 없음). 판정 규칙(0.76/0.1, 상·하의 모두 필요)은 그대로다. 숫자의 원본: `results/demo/reid-cval3-20261201/runs.csv`, `results/demo/reid-cval3-20261201/reid_runs.csv`, `results/demo/reid-cval3-20261201/reid_summary.md`.
+
+| 장면 | 정답 인계 | 잘못된 인계 | 끝까지 보류 | 인계받은 사람 | 미션 시간 (s) |
+|---|---|---|---|---|---|
+| 환자 있음 | 3 | 0 | 0 | patient_a ×3 | 131.0–135.4 |
+| 같은 상의(초록/흰)만, 환자 없음 | 0 | 0 | 3 | – | 161.4–162.8 |
+| 어두운 초록만, 환자 없음 | 0 | 0 | 3 | – | 160.8–167.5 |
+| 똑같은 옷 | 0 | 3 | 0 | d_twin ×3 | 120.2–125.9 |
+
+- 12회 모두 출발점 복귀 성공. 어두운 초록 장면은 2026-11-30(밝기 1구간)에 새 규칙으로 3/3 잘못된 인계였고, 이번에는 3/3 끝까지 보류(판정 12회 모두 HOLD).
+- 환자 본인 MATCH 점수는 0.840–0.846으로 밝기 1구간 때(0.886–0.895)보다 낮다. 기준 0.76과의 여유는 약 0.08이다.
+- 같은 상의 장면은 이번에는 MATCH가 한 번도 없었다(판정 12회 모두 HOLD).
+
+**SmolVLM2 부위별 질문 시도 (중단)**
+
+- `reid_vlm_eval.py --mode parts/shade`: 상·하의 영역을 잘라(SAM 2 마스크 밖은 회색) 세분 색 목록에서 고르게 했다. 첫 시도에서 등록 환자의 초록 상·하의를 둘 다 "gray"로 답해 멈췄다.
+- 질문을 "셔츠 색"으로 바꾸고 배경을 흰색으로 채우거나 그대로 둔 384 px 조각으로 몇 장 확인했다(`scratchpad` 임시 스크립트, 결과는 아래 한 줄이 전부): 등록 환자 상의는 배경 그대로일 때 "dark green", 흰 배경일 때 "white". 초록 상의 환자 2장은 두 방식 모두 "white". 색 인식이 조각 처리에 따라 흔들려 이 모델로는 부위 색 비교를 진행하지 않았다.
+
+**Gemini**
+
+- 키(AI Studio 무료 등급)는 `~/.config/robot_project/gemini_api_key`에 사용자가 저장했다. `gemini-robotics-er-2-preview`는 무료 등급 일일 한도가 모델당 20회(429 응답의 `GenerateRequestsPerDayPerProjectPerModel-FreeTier` 20)라 첫 세트 23장에서 멈췄다. `gemini-3.8-flash`는 503(수요 과다). `gemini-3-flash-preview`로 첫 세트와 새 장면 전체를 돌리는 중이다.

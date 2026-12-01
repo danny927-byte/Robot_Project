@@ -47,8 +47,9 @@ VERIFY_PROMPT = ("The image has two people side by side. Left: a registered pati
 
 PART_COLOURS = ["red", "yellow", "light green", "green", "dark green", "olive", "teal", "blue", "navy",
                 "black", "white", "gray", "other"]
-PART_PROMPT = ("This image shows one piece of clothing (gray = background removed). What colour is it? "
+PART_PROMPT = ("What colour is the person's {item} in this image? Ignore the flat gray background and the skin. "
                f"Answer with exactly one of: {', '.join(PART_COLOURS)}.")
+ITEM = {"upper": "shirt", "lower": "trousers"}
 SHADE_PROMPT = ("Left: clothing of a registered patient. Right: clothing of a person seen now (gray = background removed). "
                 "Are they the same colour AND the same shade (not clearly lighter or darker)? "
                 'Start your answer with "yes" or "no", then give a short reason.')
@@ -194,7 +195,7 @@ def main() -> int:
 
     rmask = masks_for(reg, 1)[0]
     ref_patch = {p: part_patch(rimg, rdet[0].bbox, rmask, p) for p in PARTS}
-    ref_colour = ({p: parse_colour(answer(f"register/r0/0/{p}", ref_patch[p], PART_PROMPT)["text"]) for p in PARTS}
+    ref_colour = ({p: parse_colour(answer(f"register/r0/0/{p}", ref_patch[p], PART_PROMPT.format(item=ITEM[p]))["text"]) for p in PARTS}
                   if args.mode == "parts" else None)
 
     scenes = set(filter(None, args.scenes.split(",")))
@@ -222,7 +223,7 @@ def main() -> int:
                         desc.append(f"{p}:-")
                         continue
                     if args.mode == "parts":
-                        a = answer(f"{key}/{p}", patch, PART_PROMPT)
+                        a = answer(f"{key}/{p}", patch, PART_PROMPT.format(item=ITEM[p]))
                         col = parse_colour(a["text"])
                         same &= col == ref_colour[p] and col != ""
                         desc.append(f"{p}:{col or a['text'][:15]}")
