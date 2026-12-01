@@ -25,6 +25,9 @@ _FIND = re.compile(r"\[appearance\]: find \S+: (\w+) \S+ best=([0-9.]+|nan)")
 _WATCHDOG = re.compile(r"\[nav2_bringup_watchdog\]: (\w+): .*driving the nodes directly")
 _WATCHDOG_ANY = re.compile(r"\[nav2_bringup_watchdog\]: (\w+): \w+ (unconfigured|inactive) -> transition")
 _CHANGE_STATE_LOST = re.compile(r"\[(\w+)\.rclcpp\]: failed to send response to /\w+/change_state")
+_PASSERBY = re.compile(r"\[passerby_walker\]: passerby_dist (.*)$")
+_PASSERBY_ONE = re.compile(r"(\w+): min=([0-9.]+|inf)m paused=([0-9.]+)s")
+_RECOVERY = re.compile(r"\[behavior_server\]: Running (\w+)")
 _RETURN_SUMMARY = re.compile(r"^== 복귀: (\S+)(?: ([0-9.]+) s)?(?:.*목표까지 ([0-9.]+) m)?")
 
 
@@ -48,6 +51,9 @@ class RunRecord:
     return_result: str = ""         # succeeded / failed / ... / "" if no return_home
     return_s: Optional[float] = None
     return_err_m: Optional[float] = None
+    passerby_min_m: Optional[float] = None   # closest walker centre to base_link before the terminal state
+    passerby_paused_s: Optional[float] = None  # walkers' total pause (robot right in front of them)
+    recoveries: str = ""            # Nav2 behaviors run before the terminal state, e.g. "spin backup"
     launch_died: str = ""           # processes that died with a non-zero code before cleanup
     notes: List[str] = field(default_factory=list)
 
@@ -83,6 +89,7 @@ def parse_run(run_dir: Path) -> RunRecord:
     points: List[str] = []
     lost, groups, died = [], [], []
     matches: List[str] = []
+    recov: List[str] = []
     home_line = None
     for i, line in enumerate(lines):
         m = _MISSION_STATE.search(line)
@@ -129,6 +136,16 @@ def parse_run(run_dir: Path) -> RunRecord:
         m = _CHANGE_STATE_LOST.search(line)
         if m and m.group(1) not in lost:
             lost.append(m.group(1))
+        m = _PASSERBY.search(line)
+        if m and rec.state == "unknown":
+            found = _PASSERBY_ONE.findall(m.group(1))
+            mins = [_f(v) for _, v, _ in found if v != "inf"]
+            rec.passerby_min_m = min(mins) if mins else None
+            rec.passerby_paused_s = round(sum(float(p) for _, _, p in found), 1)
+            continue
+        m = _RECOVERY.search(line)
+        if m and rec.state == "unknown":
+            recov.append(m.group(1))
         if "Failed to make progress" in line:
             rec.progress_failures += 1
         if "Initial robot pose is not available" in line:
@@ -147,6 +164,7 @@ def parse_run(run_dir: Path) -> RunRecord:
     rec.search_points = ">".join(points)
     rec.match_scores = " ".join(matches)
     rec.launch_died = " ".join(died)
+    rec.recoveries = " ".join(recov)
 
     _parse_return(run_dir, lines, home_line, rec)
     if rec.state == "unknown":
@@ -220,6 +238,11 @@ def summarize(records: List[RunRecord], expected_state: str = "done", expected_r
     out.append(f"| Nav2 늦게 켜짐 → 대기 (nav2_settle_s) | {len(settle)}회 |")
     out.append(f"| Failed to make progress | {sum(r.progress_failures for r in records)}회 |")
     out.append(f"| Initial robot pose is not available | {sum(r.pose_not_available for r in records)}회 |")
+    near = [r.passerby_min_m for r in records if r.passerby_min_m is not None]
+    if near:
+        out.append(f"| 행인 최소 거리 (중심 간, m) | {_stats(near)} |")
+        out.append(f"| 행인 멈춤 합계 (s) | {_stats([r.passerby_paused_s for r in records if r.passerby_paused_s is not None])} |")
+    out.append(f"| Nav2 회복 동작 | {sum(len(r.recoveries.split()) for r in records)}회 |")
     holds = [r.first_hold_best for r in records if r.first_hold_best is not None]
     if holds:
         out.append(f"| 첫 HOLD 최고 점수 | {min(holds):.3f}–{max(holds):.3f} |")

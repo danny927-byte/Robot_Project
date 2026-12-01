@@ -65,6 +65,7 @@ def generate_launch_description():
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),
         DeclareLaunchArgument("search_strategy", default_value="fixed", choices=["fixed", "coverage_cost"]),
+        DeclareLaunchArgument("walkers", default_value="false", description="moving passers-by (layout walk blocks)"),
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
         DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
@@ -75,7 +76,8 @@ def generate_launch_description():
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(sim, "launch", "hospital.launch.py")),
                                  launch_arguments={"headless": LaunchConfiguration("headless"),
                                                    "layout": layout_name,
-                                                   "robot": LaunchConfiguration("robot")}.items()),
+                                                   "robot": LaunchConfiguration("robot"),
+                                                   "walkers": LaunchConfiguration("walkers")}.items()),
         # Give Gazebo time to start and the robot to spawn before localisation starts.
         TimerAction(period=8.0, actions=[
             IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "nav2.launch.py")),

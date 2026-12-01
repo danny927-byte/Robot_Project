@@ -212,6 +212,27 @@ class LayoutChecks:
                 gap = max(x - PASSERBY_HALF_WIDTH - x_left, x_right - (x + PASSERBY_HALF_WIDTH))
                 self.assertGreaterEqual(gap, PASSING_GAP, f"{name} blocks the corridor")
 
+    def test_walk_paths_stay_free_and_out_of_the_waiting_room(self):
+        free = self.pgm == 254
+        seats = [s["seat"][:2] for s in self.layout["people"].values() if "seat" in s]
+        seats += [s["pose"][:2] for n, s in self.layout["people"].items() if "seat" not in s and n != "patient_a"]
+        for name, spec in self.layout.get("passersby", {}).items():
+            if "walk" not in spec:
+                continue
+            path = spec["walk"]["path"]
+            with self.subTest(passerby=name):
+                self.assertGreater(spec["walk"]["speed"], 0)
+                for (x0, y0), (x1, y1) in zip(path, path[1:]):
+                    n = max(1, int(math.dist((x0, y0), (x1, y1)) / self.res))
+                    for i in range(n + 1):
+                        x, y = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
+                        r = PASSERBY_HALF_WIDTH
+                        for px, py in ((x, y), (x - r, y), (x + r, y), (x, y - r), (x, y + r)):
+                            row, col = self.cell(px, py)
+                            self.assertTrue(free[row, col], f"{name} walks into a wall at ({px:.2f}, {py:.2f})")
+                        for sx, sy in seats:   # keep away from the seated patients (re-identification scene)
+                            self.assertGreater(math.dist((x, y), (sx, sy)), 2.0, f"{name} passes a patient")
+
 
 class SmallHospitalLayoutTests(LayoutChecks, unittest.TestCase):
     LAYOUT_FILE = "hospital_layout.yaml"
