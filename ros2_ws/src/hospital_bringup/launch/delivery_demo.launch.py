@@ -31,6 +31,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, TimerAction
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -67,6 +68,10 @@ def generate_launch_description():
         DeclareLaunchArgument("search_strategy", default_value="fixed", choices=["fixed", "coverage_cost"]),
         DeclareLaunchArgument("walkers", default_value="false", description="moving passers-by (layout walk blocks)"),
         DeclareLaunchArgument("decor", default_value="false", description="static decor people (layout decor block)"),
+        DeclareLaunchArgument("llm", default_value="false",
+                              description="medication guidance by LLM API (needs a Gemini key); false = template"),
+        DeclareLaunchArgument("llm_model", default_value="gemini-3-flash-preview"),
+        DeclareLaunchArgument("screen", default_value="false", description="robot screen at http://localhost:8090"),
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
         DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
@@ -98,6 +103,14 @@ def generate_launch_description():
              parameters=[sim_time, {"model_path": LaunchConfiguration("model_path"),
                                     "reference_dir": PathJoinSubstitution([data_dir, "reference"])}]),
         OpaqueFunction(function=_approach_planner),
+        Node(package="delivery_mission", executable="guidance_node", name="guidance", output="screen",
+             parameters=[sim_time, {"records_dir": os.path.join(os.getcwd(), "data", "examples", "records"),
+                                    "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"]),
+                                    "out_dir": PathJoinSubstitution([data_dir, "runtime", "guidance"]),
+                                    "llm": ParameterValue(LaunchConfiguration("llm"), value_type=bool),
+                                    "model": LaunchConfiguration("llm_model")}]),
+        Node(package="delivery_mission", executable="robot_screen_node", name="robot_screen", output="screen",
+             parameters=[sim_time], condition=IfCondition(LaunchConfiguration("screen"))),
         Node(package="delivery_mission", executable="mission_node", name="delivery_mission", output="screen",
              parameters=[sim_time, {"layout_file": layout,
                                     "search_strategy": LaunchConfiguration("search_strategy"),

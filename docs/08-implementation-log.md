@@ -1239,3 +1239,31 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 - 접촉 여부: RPP는 5회 모두 중심 간 0.43–0.54 m. 로봇 반경 0.2 m, 행인 충돌 박스는 원점에서 최대 0.34 m라 방향에 따라 닿았을 수 있다. 로봇이 밀린 흔적(복귀 오차, 진행 실패)은 없다. 거리는 AMCL 추정 위치 기준이며, 확정하려면 gz contact 센서나 실제 자세 기록이 필요하다.
 - 행인 없는 같은 레이아웃의 비교 기준은 장식 인물·patient_a 위치(2026-11-29 이동)가 달라 직접 비교하지 않았다.
 - 행인이 미끄러지듯 움직인다(걷기 애니메이션 없음, Gazebo actor 미사용). 각 5회라 분포는 거칠다.
+
+## LLM 복약 안내와 로봇 화면 — 2026-12-01~02
+
+브랜치 `claude/project-thread-3slutk` 4605e71(+ 시간 제한 30 s, 종료 traceback 정리). LoRA 없이 LLM API만 쓰고, 병원 내부 소형 모델(LoRA)로 바꾸는 것은 향후 계획이다(`core/guidance.py`의 `Backend` 자리).
+
+**구성**
+
+- `data/examples/records/MOCK-RX-001.json`: 병원 시스템을 대신하는 약사 확인 기록(용량 1캡슐, 하루 3회, 식후 30분, 5일, 주의사항). 가상 환자·의사·약. `scripts/make_mock_documents.py`가 같은 값으로 모의 처방전·진단서 PNG를 만든다("[모의 문서 - 시뮬레이션 전용]" 표시).
+- `core/guidance.py`: 문장 틀, 숫자 검사(안내문의 숫자가 기록에 없는 값이거나 용량·횟수·기간이 빠지면 거부), `GeminiBackend`(urllib, 키는 `GEMINI_API_KEY` 또는 `~/.config/robot_project/gemini_api_key`). 실패·시간 초과·키 없음·문서 없음은 모두 문장 틀.
+- `guidance_node`: `to_waiting_room`(봉투 대조 성공 뒤)에 delivery DB에서 처방 번호를 찾아 별도 스레드로 안내문을 만들고 `/delivery/guidance`(latched)와 `<data_dir>/runtime/guidance/<delivery_id>.json`에 남긴다. `handover`에서 `guidance shown ...` 로그와 재발행. 미션은 기다리지 않는다.
+- `robot_screen_node`(`screen:=true`): http://localhost:8090. 미션 상태마다 제목이 바뀌고 `handover`·`done`에서 안내문과 출처("AI 안내 (약사 확인 값과 대조됨)" / "표준 안내문")를 보여 준다.
+- launch: `llm`(기본 false = 문장 틀, API 호출 없음), `llm_model`(기본 `gemini-3-flash-preview`), `screen`.
+
+**서버 확인** (Remote Control, `~/Robot_Project-walkers`)
+
+- colcon build 6개 패키지, `pytest ros2_ws/src/delivery_mission/test` 52 통과.
+- 단독 호출 3회(모의 문서 2장 + 기록): 모두 문장 틀로 대체. TimeoutError 15.2 s, TimeoutError 15.18 s, HTTP 503 7.33 s. 원본 서버 scratchpad `llm/call_1.txt`–`call_3.txt`(Remote Control 세션 임시 폴더, Git 제외).
+- 전체 배송 1회(`demo_harness.py walk_mppi --runs 1 --extra layout:=hospital_lobby_layout.yaml --extra llm:=true --extra screen:=true`): `done virtual_handover`, 미션 178.5 s, 복귀 성공 52.9 s(0.084 m), 회복 동작 0, 행인 최소 거리 0.83 / 0.99 m.
+  - `guidance ready ... source=llm reason=- latency=13.24s model=gemini-3-flash-preview`(launch.log 438행), 인계보다 약 81 s 먼저. 인계 때 `guidance shown ... source=llm`(632행), handover 633행, done 638행.
+  - 저장된 안내(`data/runtime/guidance/DLV-20261201-155539-2d6b8a.json`): "급성 기관지염 치료를 위해 모의항생제A 캡슐 500mg을 가져왔습니다. 1회 1캡슐씩 하루 3회 식후 30분에 5일 동안 복용하시고, 증상이 나아져도 처방된 기간 동안 모두 복용하세요." 숫자는 기록과 모두 같고, 진단서의 병명이 들어갔다.
+  - 원본: `~/Robot_Project-walkers/results/demo/20261202-005453/summary.md`, `data/runtime/demo/20261202-005453/`.
+- 화면: 배송 중 폴링 스크립트가 없는 키를 기준으로 짜여 기록을 못 했다. Gemini를 다시 부르지 않고 저장된 안내와 상태(approaching → handover)를 토픽으로 넣어 재현했다. approaching에서는 안내 없음, handover에서 "약 전달" + 안내문 + "AI 안내 (약사 확인 값과 대조됨)". 캡처는 서버 scratchpad `llm/screen_handover.png`.
+- 수정: 무료 등급 응답이 13–15 s 이상이라 `timeout_s` 기본값을 15 → 30 s로 올렸다(대기실 이동이 66 s 이상이라 미션 시간에는 영향 없음). `robot_screen_node`·`guidance_node` 종료 시 RCLError traceback을 잡았다.
+
+**미확인**
+
+- 30 s 시간 제한에서의 LLM 성공률(무료 등급 혼잡에 따라 다름). 가상 처방 여러 개로 숫자 일치율·대체율을 재는 평가셋은 아직 없다(기록 1개).
+- 실제 배송 중 화면 캡처(재현 캡처만 있음), TTS 없음.
