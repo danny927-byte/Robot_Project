@@ -73,6 +73,8 @@ def generate_launch_description():
         DeclareLaunchArgument("llm_model", default_value="gemini-3-flash-preview"),
         DeclareLaunchArgument("screen", default_value="false", description="robot screen at http://localhost:8090"),
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
+        DeclareLaunchArgument("handover_wait_s", default_value="10.0",
+                              description="seconds the robot stays in handover (screen shows the guidance)"),
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
         DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
         DeclareLaunchArgument("nav2_settle_s", default_value="3.0"),
@@ -118,5 +120,7 @@ def generate_launch_description():
                                                                     value_type=float),
                                     "prep_timeout_s": ParameterValue(LaunchConfiguration("prep_timeout_s"),
                                                                      value_type=float),
+                                    "handover_wait_s": ParameterValue(LaunchConfiguration("handover_wait_s"),
+                                                                      value_type=float),
                                     "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"])}]),
     ])
