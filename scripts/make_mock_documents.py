@@ -26,9 +26,10 @@ def font(size):
 
 
 def page(title, rows, footer):
-    img = Image.new("RGB", (900, 1100), (250, 250, 246))
+    h = max(1100, 180 + 70 * len(rows) + 120)  # grow for multi-drug prescriptions so no row is cut off
+    img = Image.new("RGB", (900, h), (250, 250, 246))
     d = ImageDraw.Draw(img)
-    d.rectangle([20, 20, 880, 1080], outline=(40, 40, 40), width=3)
+    d.rectangle([20, 20, 880, h - 20], outline=(40, 40, 40), width=3)
     d.text((450, 70), title, font=font(46), fill=(20, 20, 20), anchor="mm")
     d.text((450, 120), "[모의 문서 - 시뮬레이션 전용, 실제 환자 아님]", font=font(22), fill=(180, 30, 30), anchor="mm")
     y = 180
@@ -41,7 +42,7 @@ def page(title, rows, footer):
             size -= 1
         d.text((265, y + 35), v, font=font(size), fill=(10, 10, 10), anchor="lm")
         y += 70
-    d.text((450, 1030), footer, font=font(22), fill=(60, 60, 60), anchor="mm")
+    d.text((450, h - 70), footer, font=font(22), fill=(60, 60, 60), anchor="mm")
     return img
 
 
