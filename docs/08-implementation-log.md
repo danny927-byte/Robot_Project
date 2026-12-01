@@ -1382,5 +1382,5 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 | gemini-robotics-er-2-preview | 23 | 10/10 | 1 | 12/13 | 3.3 / 4.0 s |
 | gemini-3-flash-preview | 25 | 10/10 | 1 | 14/15 | 3.1 / 10.2 s |
 
-- 두 모델의 오인계 1회는 같은 프레임에서 정답 라벨이 없는 인물(화면 가장자리)을 고른 것이다(`*_frames.csv`의 chosen_model unknown).
+- 두 모델의 오인계 1회는 같은 프레임(s0_baseline/t3_v4)에서 정답 라벨이 없는 화면 왼쪽 가장자리 인물을 고른 것이다(`*_frames.csv`의 chosen_model unknown). 이 프레임에서 patient_a의 투영 중심 열은 −26.5 px로 화면 밖이고 다른 사람은 그 근처에 없어, 잘려 보이는 patient_a일 가능성이 높다. 정답 붙이기 허용 폭(박스 밖 15 px)을 넘어서 unknown이 됐다. 다른 방법 표의 unknown 오인계에도 같은 경우가 섞여 있을 수 있다(미확인).
 - 답에는 "1번이 등록 환자와 같은 밝은 초록 상의·바지" 같은 이유 문장이 붙는다(시연용 설명 예시).
