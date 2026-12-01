@@ -118,6 +118,9 @@ def main():
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except Exception:  # noqa: BLE001 - RCLError "context is not valid" when launch shuts down first
+        if rclpy.ok():
+            raise
     finally:
         node.http.shutdown()
         node.destroy_node()

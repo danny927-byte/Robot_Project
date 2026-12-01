@@ -33,7 +33,7 @@ class GuidanceNode(Node):
         p("out_dir", "data/runtime/guidance")
         p("llm", False)
         p("model", "gemini-3-flash-preview")
-        p("timeout_s", 15.0)
+        p("timeout_s", 30.0)  # free-tier replies took 13-15 s (2026-12-02); the trip to the waiting room is >66 s
         p("start_on_state", "to_waiting_room")
         self.records = Path(self.get_parameter("records_dir").value)
         self.out_dir = Path(self.get_parameter("out_dir").value)
@@ -113,6 +113,9 @@ def main():
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except Exception:  # noqa: BLE001 - RCLError "context is not valid" when launch shuts down first
+        if rclpy.ok():
+            raise
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

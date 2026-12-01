@@ -171,7 +171,7 @@ class Guidance:
                            "model": self.model, "rejected_text": self.rejected_text}, ensure_ascii=False)
 
 
-def make_guidance(rec: Record, backend: Optional[Backend], timeout_s: float = 15.0,
+def make_guidance(rec: Record, backend: Optional[Backend], timeout_s: float = 30.0,
                   clock=time.monotonic) -> Guidance:
     fallback = template_text(rec)
     if backend is None:
