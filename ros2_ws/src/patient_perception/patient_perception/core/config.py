@@ -55,7 +55,7 @@ class FeatureConfig:
     hue_bins: int = 18          # OpenCV hue range is [0, 180)
     sat_bins: int = 4           # over [chroma_s_min, 256)
     val_bins: int = 2           # achromatic pixels, over [0, 256): dark / light (docs/08 2026-11-22)
-    chroma_val_bins: int = 1    # brightness bins for chromatic pixels, over [chroma_v_min, 256). 1 = hue x sat only
+    chroma_val_bins: int = 3    # brightness bins for chromatic pixels, over [chroma_v_min, 256). 1 = hue x sat only
                                 # (dark green and green fall in the same bins: docs/08 2026-12-01)
     chroma_s_min: int = 50      # S >= this AND V >= chroma_v_min -> chromatic
     chroma_v_min: int = 40

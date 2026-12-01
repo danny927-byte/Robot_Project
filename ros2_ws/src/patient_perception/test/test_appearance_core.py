@@ -99,21 +99,25 @@ class ColourTests(CoreTestBase):
         """Same hue and saturation, different brightness (green vs dark green): only chroma_val_bins tells them apart."""
         green, dark = hsv_color(60, 215, 200), hsv_color(60, 215, 100)
         upper_only = MatchConfig(weights={"upper": 1.0})
-        self.assertGreater(self.score(self.app(green, BLACK), self.app(dark, BLACK, seed=4), upper_only), 0.8)
-        cfg = dataclasses.replace(self.fcfg, chroma_val_bins=3)
+        hue_sat_only = dataclasses.replace(self.fcfg, chroma_val_bins=1)
+        g1 = extract_appearance(person(green, BLACK, BBOX, 4.0, 0), BBOX, hue_sat_only)
+        d1 = extract_appearance(person(dark, BLACK, BBOX, 4.0, 4), BBOX, hue_sat_only)
+        self.assertGreater(compare_appearance(g1, d1, upper_only).score, 0.8)
+        self.assertEqual(self.fcfg.chroma_val_bins, 3)   # shipped config
+        cfg = self.fcfg
         a = extract_appearance(person(green, BLACK, BBOX, 4.0, 0), BBOX, cfg)
         b = extract_appearance(person(dark, BLACK, BBOX, 4.0, 4), BBOX, cfg)
         same = extract_appearance(person(green, BLACK, BBOX, 4.0, 5), BBOX, cfg)
         self.assertLess(compare_appearance(a, b, upper_only).score, 0.2)
         self.assertGreater(compare_appearance(a, same, upper_only).score, 0.9)
         self.assertEqual(a.parts["upper"].hist.shape, (cfg.hue_bins * cfg.sat_bins * 3 + cfg.val_bins,))
-        self.assertNotEqual(cfg.version, self.fcfg.version)
+        self.assertNotEqual(hue_sat_only.version, self.fcfg.version)
 
     def test_histogram_normalised(self):
         part = self.app(BLUE, BLACK).parts["upper"]
         self.assertTrue(part.valid)
         self.assertAlmostEqual(float(part.hist.sum()), 1.0, places=5)
-        expected_len = self.fcfg.hue_bins * self.fcfg.sat_bins + self.fcfg.val_bins
+        expected_len = self.fcfg.hue_bins * self.fcfg.sat_bins * self.fcfg.chroma_val_bins + self.fcfg.val_bins
         self.assertEqual(part.hist.shape, (expected_len,))
 
 

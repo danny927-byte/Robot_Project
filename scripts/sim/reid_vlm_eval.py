@@ -45,6 +45,42 @@ VERIFY_PROMPT = ("The image has two people side by side. Left: a registered pati
                  'Start your answer with "yes" or "no", then give a short reason.')
 
 
+PART_COLOURS = ["red", "yellow", "light green", "green", "dark green", "olive", "teal", "blue", "navy",
+                "black", "white", "gray", "other"]
+PART_PROMPT = ("This image shows one piece of clothing (gray = background removed). What colour is it? "
+               f"Answer with exactly one of: {', '.join(PART_COLOURS)}.")
+SHADE_PROMPT = ("Left: clothing of a registered patient. Right: clothing of a person seen now (gray = background removed). "
+                "Are they the same colour AND the same shade (not clearly lighter or darker)? "
+                'Start your answer with "yes" or "no", then give a short reason.')
+# Part regions as fractions of the person box (same as config/appearance_features.yaml).
+PARTS = {"upper": (0.20, 0.50, 0.15), "lower": (0.55, 0.90, 0.15)}
+
+
+def part_patch(img, box, mask, part, size=160):
+    """Clothing region of one person, pixels outside the SAM 2 mask set to gray, scaled so the long side is ``size``."""
+    top, bottom, side = PARTS[part]
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    a, b = int(max(0, x1 + side * w)), int(min(img.shape[1], x2 - side * w))
+    c, d = int(max(0, y1 + top * h)), int(min(img.shape[0], y1 + bottom * h))
+    if b - a < 4 or d - c < 4:
+        return None
+    patch = img[c:d, a:b].copy()
+    if mask is not None:
+        patch[~mask[c:d, a:b]] = 128
+    k = size / max(patch.shape[:2])
+    return cv2.resize(patch, (max(1, int(patch.shape[1] * k)), max(1, int(patch.shape[0] * k))),
+                      interpolation=cv2.INTER_NEAREST)
+
+
+def parse_colour(text: str) -> str:
+    t = text.strip().lower()
+    for c in sorted(PART_COLOURS, key=len, reverse=True):   # "dark green" before "green"
+        if c in t:
+            return c
+    return ""
+
+
 def crop(img, box, pad=0.05):
     h, w = img.shape[:2]
     x1, y1, x2, y2 = box
@@ -99,7 +135,8 @@ def parse_verify(text: str) -> bool:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run", type=Path)
-    ap.add_argument("--mode", choices=("attr", "verify"), required=True)
+    ap.add_argument("--mode", choices=("attr", "verify", "parts", "shade"), required=True)
+    ap.add_argument("--masks", type=Path, help="reid_sam2_masks.py output (<run>/sam2), required for parts/shade")
     ap.add_argument("--model", type=Path, default=ROOT / "weights/smolvlm2-2.2b")
     ap.add_argument("--detector", type=Path, default=ROOT / "weights/yolo26n.onnx")
     ap.add_argument("--limit", type=int, default=0, help="only the first N search frames (0 = all)")
@@ -125,7 +162,7 @@ def main() -> int:
         nonlocal vlm
         if key in cache:
             return cache[key]
-        path = out / "crops" / f"{key.replace('/', '__')}.png"
+        path = out / "crops" / f"{args.mode}__{key.replace('/', '__')}.png"
         cv2.imwrite(str(path), image)
         if vlm is None:
             vlm = Vlm(args.model, args.threads, args.max_new_tokens)
@@ -147,6 +184,19 @@ def main() -> int:
     ref_crop = crop(rimg, rdet[0].bbox)
     ref_attr = parse_attr(answer("register/r0/0", ref_crop, ATTR_PROMPT)["text"]) if args.mode == "attr" else None
 
+    def masks_for(rec, n):
+        if args.mode not in ("parts", "shade"):
+            return [None] * n
+        z = np.load(args.masks / rec["scene"] / f"{rec['frame']}.npz")
+        if len(z["masks"]) != n:
+            raise SystemExit(f"SAM 2 cache differs from detections: {rec['scene']}/{rec['frame']}")
+        return list(z["masks"])
+
+    rmask = masks_for(reg, 1)[0]
+    ref_patch = {p: part_patch(rimg, rdet[0].bbox, rmask, p) for p in PARTS}
+    ref_colour = ({p: parse_colour(answer(f"register/r0/0/{p}", ref_patch[p], PART_PROMPT)["text"]) for p in PARTS}
+                  if args.mode == "parts" else None)
+
     scenes = set(filter(None, args.scenes.split(",")))
     search = [r for r in recs if r["role"] == "search" and (not scenes or r["scene"] in scenes)]
     if args.limit:
@@ -160,8 +210,32 @@ def main() -> int:
             continue
         model_of = {p["entity"]: p["model"] for p in r["people"]}
         yes, unobservable, notes, ms = [], False, [], 0.0
+        masks = masks_for(r, len(dets))
         for i, d in enumerate(dets):
             key = f"{r['scene']}/{r['frame']}/{i}"
+            if args.mode in ("parts", "shade"):
+                same, desc = True, []
+                for p in PARTS:
+                    patch = part_patch(img, d.bbox, masks[i], p)
+                    if patch is None:
+                        unobservable, same = True, False
+                        desc.append(f"{p}:-")
+                        continue
+                    if args.mode == "parts":
+                        a = answer(f"{key}/{p}", patch, PART_PROMPT)
+                        col = parse_colour(a["text"])
+                        same &= col == ref_colour[p] and col != ""
+                        desc.append(f"{p}:{col or a['text'][:15]}")
+                    else:
+                        a = answer(f"{key}/{p}", pair(ref_patch[p], patch, height=160), SHADE_PROMPT)
+                        ok = parse_verify(a["text"])
+                        same &= ok
+                        desc.append(f"{p}:{'yes' if ok else 'no'}")
+                    ms += a["ms"]
+                if same:
+                    yes.append(i)
+                notes.append(f"{labels[i]}:" + ",".join(desc))
+                continue
             if args.mode == "attr":
                 a = answer(key, crop(img, d.bbox), ATTR_PROMPT)
                 at = parse_attr(a["text"])
@@ -207,7 +281,8 @@ def main() -> int:
     calls = [c["ms"] for k, c in cache.items() if not k.startswith("register")]
     lines = [f"# VLM 재식별 ({args.mode}): {args.run.name}", "",
              f"- 모델 `{args.model.name}`, 원본 `{cache_path}`, 프레임별 `{out / (args.mode + '_frames.csv')}`",
-             f"- 참조 속성: {ref_attr}" if ref_attr else "- 참조: register/r0 크롭(왼쪽)", "",
+             (f"- 참조 속성: {ref_attr}" if ref_attr else f"- 참조 부위 색: {ref_colour}" if ref_colour
+              else "- 참조: register/r0 크롭(왼쪽)"), "",
              "| 범위 | 프레임 | 대상 보임 | 정답 MATCH | 오인계 | 대상 보일 때 HOLD | 대상 없을 때 HOLD |",
              "| --- | --- | --- | --- | --- | --- | --- |"]
     for g, a in agg.items():
