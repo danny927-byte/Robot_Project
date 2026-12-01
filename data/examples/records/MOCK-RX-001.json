@@ -1,0 +1,20 @@
+{
+  "prescription_id": "MOCK-RX-001",
+  "simulation_only": true,
+  "_note": "Pharmacist-confirmed values standing in for the hospital system. Invented patient, doctor and drug.",
+  "patient": {"name": "가상환자 김초록", "age": 47},
+  "hospital": "가상시뮬병원",
+  "doctor": "가상의사 이모의",
+  "diagnosis": {
+    "name": "급성 기관지염",
+    "findings": "기침, 가래, 미열 3일째",
+    "plan": "항생제 5일 복용 후 재진",
+    "date": "2026-12-01"
+  },
+  "medications": [
+    {"code": "MOCK-A", "name": "모의항생제A 캡슐 500mg", "dose": "1캡슐", "times_per_day": 3,
+     "timing": "식후 30분", "days": 5}
+  ],
+  "cautions": ["증상이 나아져도 처방된 기간 동안 모두 복용하세요."],
+  "documents": {"prescription": "MOCK-RX-001_prescription.png", "diagnosis": "MOCK-RX-001_diagnosis.png"}
+}
