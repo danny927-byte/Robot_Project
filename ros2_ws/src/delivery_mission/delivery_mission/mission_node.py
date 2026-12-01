@@ -56,7 +56,7 @@ class MissionNode(Node):
         p("prep_timeout_s", 120.0)
         p("verify_standoff", 2.5)      # re-verify the target from here (whole person in view)
         p("handover_standoff", 1.0)    # then close in to here for the virtual handover
-        p("handover_wait_s", 3.0)
+        p("handover_wait_s", 10.0)   # time the "약 전달" screen + guidance stays up before done
         p("service_timeout_s", 10.0)
         p("nav2_ready_timeout_s", 120.0)  # wait this long for bt_navigator to be active per goal
         p("nav2_settle_s", 3.0)        # after bt_navigator turns active while we wait, before the goal
