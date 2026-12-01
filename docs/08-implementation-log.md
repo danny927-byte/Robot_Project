@@ -1269,9 +1269,10 @@ bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
 - `guidance ready ... source=llm latency=11.52s`, 인계보다 약 82 s 먼저. 숫자는 기록과 같다.
 - 이번에는 배송 중 화면을 폴링해 실제 상태 순서대로 캡처했다. "약 전달"(handover)은 약 3 s만 보이고 "전달 완료"로 바뀌었다(안내문은 done 화면에도 남음). 캡처는 서버 Remote Control scratchpad `llm2/screen_handover.png`.
 - 원본: `~/Robot_Project-walkers/results/demo/20261202-015853/`, `data/runtime/demo/20261202-015853/`, 저장된 안내 `DLV-20261201-165940-3589ee.json`.
-- 수정(이 기록 뒤): 시연 영상에서 인계 화면이 너무 짧아 `handover_wait_s` 기본값을 3 → 10 s로 올리고 `delivery_demo.launch.py`의 `handover_wait_s` 인자로 바꿀 수 있게 했다. 미션 시간(처방 QR → done)이 약 7 s 늘어난다. 서버 재실행은 아직 안 했다.
+- 수정(이 기록 뒤): 시연 영상에서 인계 화면이 너무 짧아 `handover_wait_s` 기본값을 3 → 10 s로 올리고 `delivery_demo.launch.py`의 `handover_wait_s` 인자로 바꿀 수 있게 했다. 미션 시간(처방 QR → done)이 약 7 s 늘어난다.
+- 수정 확인(ab5bea1, 같은 명령 1회): `done virtual_handover`, 미션 184.2 s, 복귀 성공 52.3 s(0.112 m), 회복 동작 0, 행인 최소 0.77 / 0.90 m. handover → done 시뮬 10.00 s(status.log), 실제 10.25 s(launch.log 627→639행), 화면 폴링(0.5 s 간격)으로 "약 전달" 9.92 s. 이번 회차 Gemini는 `llm_error:TimeoutError ... latency=30.26s`로 문장 틀 표시(인계 약 62 s 전에 준비). 오늘 배송 중 LLM 성공 2/3. 원본: `~/Robot_Project-walkers/results/demo/20261202-021035/`, `data/runtime/demo/20261202-021035/`.
 
 **미확인**
 
 - 30 s 시간 제한에서의 LLM 성공률(무료 등급 혼잡에 따라 다름). 가상 처방 여러 개로 숫자 일치율·대체율을 재는 평가셋은 아직 없다(기록 1개).
-- `handover_wait_s` 10 s 기본값으로 서버 전체 배송 재실행. TTS 없음.
+- TTS 없음.
