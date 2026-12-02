@@ -75,10 +75,10 @@ passersby:
       speed: 0.7
       pause_dist: 0.8
   passerby_4:
-    pose: [10.4, 7.0, 1.5708]
+    pose: [10.4, 11.0, -1.5708]   # standing start out of the home camera view ((10.4, 7.0) is 23 deg off-axis: multiple_people)
     asset: nurse_blue
     walk:   # east half of the lower corridor, south of decor_nurse
-      path: [[10.4, 7.0], [10.4, 11.0]]
+      path: [[10.4, 11.0], [10.4, 7.0]]
       speed: 0.6
       pause_dist: 0.8
 # Static decor people, only in worlds/hospital_lobby_decor.sdf (launch decor:=true). Out of the robot's

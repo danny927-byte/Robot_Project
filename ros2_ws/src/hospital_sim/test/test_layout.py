@@ -212,6 +212,18 @@ class LayoutChecks:
                 gap = max(x - PASSERBY_HALF_WIDTH - x_left, x_right - (x + PASSERBY_HALF_WIDTH))
                 self.assertGreaterEqual(gap, PASSING_GAP, f"{name} blocks the corridor")
 
+    def test_standing_passersby_out_of_home_view(self):
+        """Walkers stand at their pose until the robot leaves home: a second person there fails registration."""
+        home = self.layout["locations"]["home"]
+        for name, spec in self.layout.get("passersby", {}).items():
+            x, y, _ = spec["pose"]
+            for robot, prof in ROBOTS.items():
+                with self.subTest(passerby=name, robot=robot):
+                    uvd = project(home, prof["camera"], (x, y, 1.0))
+                    visible = in_image(prof["camera"], (uvd[0], prof["camera"]["height"] / 2, uvd[2]))
+                    self.assertFalse(visible and not self._wall_blocks(home[:2], (x, y)),
+                                     f"{name} visible to {robot} from home")
+
     def _wall_blocks(self, a, b):
         """True if a wall rectangle crosses the segment a-b (walls are taller than every camera)."""
         n = max(2, int(math.dist(a, b) / 0.02))
