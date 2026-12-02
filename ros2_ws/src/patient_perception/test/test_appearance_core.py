@@ -95,11 +95,29 @@ class ColourTests(CoreTestBase):
         self.assertGreater(self.score(black, self.app(BLUE, BLACK, seed=9), lower_only), 0.9)
         self.assertLess(self.score(black, self.app(BLUE, WHITE, seed=9), lower_only), 0.2)
 
+    def test_chroma_brightness_bins_separate_dark_shade(self):
+        """Same hue and saturation, different brightness (green vs dark green): only chroma_val_bins tells them apart."""
+        green, dark = hsv_color(60, 215, 200), hsv_color(60, 215, 100)
+        upper_only = MatchConfig(weights={"upper": 1.0})
+        hue_sat_only = dataclasses.replace(self.fcfg, chroma_val_bins=1)
+        g1 = extract_appearance(person(green, BLACK, BBOX, 4.0, 0), BBOX, hue_sat_only)
+        d1 = extract_appearance(person(dark, BLACK, BBOX, 4.0, 4), BBOX, hue_sat_only)
+        self.assertGreater(compare_appearance(g1, d1, upper_only).score, 0.8)
+        self.assertEqual(self.fcfg.chroma_val_bins, 3)   # shipped config
+        cfg = self.fcfg
+        a = extract_appearance(person(green, BLACK, BBOX, 4.0, 0), BBOX, cfg)
+        b = extract_appearance(person(dark, BLACK, BBOX, 4.0, 4), BBOX, cfg)
+        same = extract_appearance(person(green, BLACK, BBOX, 4.0, 5), BBOX, cfg)
+        self.assertLess(compare_appearance(a, b, upper_only).score, 0.2)
+        self.assertGreater(compare_appearance(a, same, upper_only).score, 0.9)
+        self.assertEqual(a.parts["upper"].hist.shape, (cfg.hue_bins * cfg.sat_bins * 3 + cfg.val_bins,))
+        self.assertNotEqual(hue_sat_only.version, self.fcfg.version)
+
     def test_histogram_normalised(self):
         part = self.app(BLUE, BLACK).parts["upper"]
         self.assertTrue(part.valid)
         self.assertAlmostEqual(float(part.hist.sum()), 1.0, places=5)
-        expected_len = self.fcfg.hue_bins * self.fcfg.sat_bins + self.fcfg.val_bins
+        expected_len = self.fcfg.hue_bins * self.fcfg.sat_bins * self.fcfg.chroma_val_bins + self.fcfg.val_bins
         self.assertEqual(part.hist.shape, (expected_len,))
 
 
@@ -127,9 +145,13 @@ class ValidityTests(CoreTestBase):
         ref = self.app(BLUE, BLACK)
         bbox = (100, 60, 180, 440)
         cand = extract_appearance(person(BLUE, BLACK, bbox, 4.0, 3), bbox, self.fcfg)
-        cmp = compare_appearance(ref, cand, self.mcfg)
+        one_part = dataclasses.replace(self.mcfg, min_common_parts=1)
+        cmp = compare_appearance(ref, cand, one_part)
         self.assertEqual(cmp.used_parts, ("upper",))
         self.assertAlmostEqual(cmp.score, cmp.part_scores["upper"])  # weights renormalised
+        # Shipped config needs both parts: a candidate with its lower body cut is not compared.
+        self.assertEqual(self.mcfg.min_common_parts, 2)
+        self.assertEqual(compare_appearance(ref, cand, self.mcfg).reason, "no_common_valid_parts")
 
     def test_occlusion_mask_invalidates_part(self):
         mask = np.zeros((H, W), np.uint8)
@@ -182,7 +204,7 @@ class DecisionTests(CoreTestBase):
         """Proposal scene: blue/black, red/black, blue/light. Target blue/black."""
         ref = self.app(BLUE, BLACK)
         cands = self.cands([("a", RED_LOW, BLACK), ("b", BLUE, BLACK), ("c", BLUE, LIGHT)])
-        upper_only = dataclasses.replace(self.mcfg, weights={"upper": 1.0})
+        upper_only = dataclasses.replace(self.mcfg, weights={"upper": 1.0}, min_common_parts=1)
         self.assertEqual(match_candidates(ref, cands, upper_only).reason, "ambiguous")
         res = match_candidates(ref, cands, self.mcfg)
         self.assertEqual((res.decision, res.best.observation_id), (MATCH, "b"))
