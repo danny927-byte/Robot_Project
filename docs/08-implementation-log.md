@@ -1526,4 +1526,4 @@ passerby_2 최소 틈은 10회 모두 +22.6 cm 이상(20 cm 미만 0 s). 215426�
 
 - Python 노드 RCLError: launch가 SIGINT로 rclpy 컨텍스트를 먼저 닫은 뒤 `rclpy.spin()`이 한 번 더 돌며 `failed to initialize wait set: the given context is not valid`를 던졌다. `main()`이 KeyboardInterrupt·ExternalShutdownException만 잡아 새어 나갔다. passerby_walker·robot_screen·guidance와 같은 방식으로 나머지 노드(mission, qr_scanner, pharmacy, appearance, approach_planner, scenario_node, nav2_bringup_watchdog, check_depth)에도 "컨텍스트가 이미 닫혔으면 조용히 끝냄"을 넣었다. `test_shutdown_guard.py`가 `rclpy.spin(`을 쓰는 모든 노드에 이 처리가 있는지 검사한다. guidance_node는 LLM 응답 중 종료되면 발행하지 않고 끝낸다(저장 파일은 남음).
 - gz sim exit −11: 직전 로그에 gz 자체 오류가 없고 SIGINT 종료 중에만 난다(5/5, 미션 중 0). 저장소 코드로 고칠 수 있는 부분을 찾지 못했다. 소프트웨어 렌더링(Ogre2)·센서 종료 순서 문제로 추정하며 미확인. 결과 판정에는 영향이 없다.
-- 미확인: 수정 뒤 서버 실행에서 Traceback 0건인지.
+- 수정 확인(9aefc20, `walk_mppi --runs 1 --extra layout:=hospital_lobby_layout.yaml --extra screen:=true`, LLM 끔): `done virtual_handover` 184.6 s, launch.log Traceback 0건(리허설 5회는 9건). 'process has died'는 gz sim −11 1줄뿐이고 나머지 23개 프로세스는 "finished cleanly". 원본 `~/Robot_Project-walkers/results/demo/20261203-024320/`.
