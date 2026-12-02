@@ -55,6 +55,11 @@ def in_image(cam, uvd):
 
 PASSERBY_HALF_WIDTH = 0.3
 PASSING_GAP = 0.6  # free width beside a passer-by: robot diameter 0.44 m + margin
+ROUTE_CLEARANCE = 0.6  # route grid keeps this far from walls (0.7 no longer fits the 1.5 m pharmacy door)
+# The grid route hugs the inside of turns; Nav2 drives up to ~1.3 m off it (passerby_1 on the corridor centre
+# line, 1.24 m off the grid route, meets the robot head-on). A walker farther than this never meets the robot
+# (passerby_4 at x 10.4, 2.88 m off: min gap > 1.7 m in all 10 crowd runs, docs/08 2026-12-02).
+MEETS_ROUTE = 1.5
 
 
 def load(name="hospital_layout.yaml"):
@@ -223,6 +228,51 @@ class LayoutChecks:
                     visible = in_image(prof["camera"], (uvd[0], prof["camera"]["height"] / 2, uvd[2]))
                     self.assertFalse(visible and not self._wall_blocks(home[:2], (x, y)),
                                      f"{name} visible to {robot} from home")
+
+    def _route_cells(self):
+        """Shortest grid route home -> pharmacy -> waiting_room -> home, ROUTE_CLEARANCE from walls."""
+        free = (self.pgm == 254).astype(np.uint8)
+        r = int(math.ceil(ROUTE_CLEARANCE / self.res))
+        ok = cv2.erode(free, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))).astype(bool)
+        locs = self.layout["locations"]
+        stops = [locs[k][:2] for k in ("home", "pharmacy", "waiting_room", "home")]
+        steps = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc]
+        cells = []
+        for a, b in zip(stops, stops[1:]):
+            start, goal = self.cell(*a), self.cell(*b)
+            ok_ab = ok.copy()
+            ok_ab[start] = ok_ab[goal] = True   # stops sit nearer than ROUTE_CLEARANCE to furniture
+            prev = {start: None}
+            q = deque([start])
+            while q and goal not in prev:
+                cur = q.popleft()
+                for dr, dc in steps:
+                    n = (cur[0] + dr, cur[1] + dc)
+                    if 0 <= n[0] < ok.shape[0] and 0 <= n[1] < ok.shape[1] and ok_ab[n] and n not in prev:
+                        prev[n] = cur
+                        q.append(n)
+            self.assertIn(goal, prev, f"no route {a} -> {b} with {ROUTE_CLEARANCE} m clearance")
+            n = goal
+            while n is not None:
+                cells.append(n)
+                n = prev[n]
+        return [(self.origin[0] + (c + 0.5) * self.res, self.origin[1] + (self.pgm.shape[0] - 1 - r_ + 0.5) * self.res)
+                for r_, c in cells]
+
+    def test_walk_paths_meet_the_robot_route(self):
+        """A walker that never comes near the robot route adds nothing to a crowd comparison."""
+        walks = {n: s["walk"]["path"] for n, s in self.layout.get("passersby", {}).items() if "walk" in s}
+        if not walks:
+            self.skipTest("no walkers in this layout")
+        route = np.array(self._route_cells())
+        for name, path in walks.items():
+            pts = []
+            for (x0, y0), (x1, y1) in zip(path, path[1:]):
+                n = max(1, int(math.dist((x0, y0), (x1, y1)) / self.res))
+                pts += [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) for i in range(n + 1)]
+            d = min(float(np.min(np.hypot(route[:, 0] - x, route[:, 1] - y))) for x, y in pts)
+            with self.subTest(passerby=name):
+                self.assertLessEqual(d, MEETS_ROUTE, f"{name} stays {d:.2f} m from the robot route")
 
     def _wall_blocks(self, a, b):
         """True if a wall rectangle crosses the segment a-b (walls are taller than every camera)."""
