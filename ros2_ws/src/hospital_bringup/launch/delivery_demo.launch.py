@@ -67,6 +67,8 @@ def generate_launch_description():
         DeclareLaunchArgument("headless", default_value="true"),
         DeclareLaunchArgument("search_strategy", default_value="fixed", choices=["fixed", "coverage_cost"]),
         DeclareLaunchArgument("walkers", default_value="false", description="moving passers-by (layout walk blocks)"),
+        DeclareLaunchArgument("walkers_start", default_value="to_pharmacy",
+                              description="mission state that starts the walkers; to_waiting_room fixes the corridor encounter"),
         DeclareLaunchArgument("decor", default_value="false", description="static decor people (layout decor block)"),
         DeclareLaunchArgument("llm", default_value="false",
                               description="medication guidance by LLM API (needs a Gemini key); false = template"),
@@ -86,6 +88,7 @@ def generate_launch_description():
                                                    "layout": layout_name,
                                                    "robot": LaunchConfiguration("robot"),
                                                    "walkers": LaunchConfiguration("walkers"),
+                                                   "walkers_start": LaunchConfiguration("walkers_start"),
                                                    "decor": LaunchConfiguration("decor")}.items()),
         # Give Gazebo time to start and the robot to spawn before localisation starts.
         TimerAction(period=8.0, actions=[

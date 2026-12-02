@@ -52,6 +52,12 @@ SCENARIOS: Dict[str, Scenario] = {
     # Moving passers-by + static decor people (lobby layout walk/decor blocks): RPP vs MPPI. Use with --extra layout:=hospital_lobby_layout.yaml.
     "walk_rpp": Scenario("행인 이동 + RPP 전체 배송", ("walkers:=true", "decor:=true", "controller:=rpp")),
     "walk_mppi": Scenario("행인 이동 + MPPI 전체 배송", ("walkers:=true", "decor:=true", "controller:=mppi")),
+    # Same, but the walkers start when the robot leaves the pharmacy, so passerby_1 meets it head-on in the
+    # corridor at the same point every run (walk_* start on to_pharmacy and the meeting point drifted).
+    "walkfix_rpp": Scenario("행인 이동(약국 출발 시 시작) + RPP 전체 배송",
+                            ("walkers:=true", "walkers_start:=to_waiting_room", "decor:=true", "controller:=rpp")),
+    "walkfix_mppi": Scenario("행인 이동(약국 출발 시 시작) + MPPI 전체 배송",
+                             ("walkers:=true", "walkers_start:=to_waiting_room", "decor:=true", "controller:=mppi")),
     "coverage_cost": Scenario("coverage_cost 탐색 전략 전체 배송", ("search_strategy:=coverage_cost",)),
     "prep_timeout": Scenario(
         "조제 시간 초과 실패 경로: 약국 조제 600 s, 미션 대기 한도 30 s → failed 후 출발점 복귀",

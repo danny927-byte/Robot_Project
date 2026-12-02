@@ -61,6 +61,8 @@ def generate_launch_description():
                               description="world with the layout's decor people (<world>_decor.sdf)"),
         DeclareLaunchArgument("walkers", default_value="false",
                               description="move passers-by that have a walk block in the layout"),
+        DeclareLaunchArgument("walkers_start", default_value="to_pharmacy",
+                              description="mission state that starts the walkers (to_waiting_room: same encounter every run)"),
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml",
                               description="layout file in share/hospital_sim/config/"),
         DeclareLaunchArgument("robot", default_value="delivery_bot", choices=["delivery_bot", "turtlebot4"],
@@ -116,5 +118,6 @@ def _launch_setup(context):
         Node(package="hospital_sim", executable="scenario_node.py", name="scenario", output="screen",
              parameters=[{"layout_file": layout_file, **sim_time}], condition=IfCondition(LaunchConfiguration("scenario"))),
         Node(package="hospital_sim", executable="passerby_walker.py", name="passerby_walker", output="screen",
-             parameters=[{"layout_file": layout_file, **sim_time}], condition=IfCondition(LaunchConfiguration("walkers"))),
+             parameters=[{"layout_file": layout_file, "start_on_state": LaunchConfiguration("walkers_start"), **sim_time}],
+             condition=IfCondition(LaunchConfiguration("walkers"))),
     ]
