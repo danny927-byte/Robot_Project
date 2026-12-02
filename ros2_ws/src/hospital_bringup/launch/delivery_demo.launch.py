@@ -80,6 +80,8 @@ def generate_launch_description():
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
         DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
         DeclareLaunchArgument("nav2_settle_s", default_value="3.0"),
+        DeclareLaunchArgument("nav2_extra", default_value="",
+                              description="extra Nav2 params file in hospital_bringup/config/ (nav2_wide_inflation.yaml)"),
         DeclareLaunchArgument("nav2_params", default_value=[
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
 
@@ -96,7 +98,8 @@ def generate_launch_description():
                                      launch_arguments={"controller": LaunchConfiguration("controller"),
                                                        "params": LaunchConfiguration("nav2_params"),
                                                        "layout": layout_name,
-                                                       "robot": LaunchConfiguration("robot")}.items()),
+                                                       "robot": LaunchConfiguration("robot"),
+                                                       "nav2_extra": LaunchConfiguration("nav2_extra")}.items()),
         ]),
 
         Node(package="delivery_mission", executable="qr_scanner_node", name="qr_scanner", output="screen",
