@@ -283,5 +283,9 @@ class LobbyHospitalLayoutTests(LayoutChecks, unittest.TestCase):
     LAYOUT_FILE = "hospital_lobby_layout.yaml"
 
 
+class CrowdLobbyLayoutTests(LayoutChecks, unittest.TestCase):
+    LAYOUT_FILE = "hospital_lobby_crowd_layout.yaml"
+
+
 if __name__ == "__main__":
     unittest.main()

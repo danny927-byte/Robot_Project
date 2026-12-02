@@ -1,6 +1,8 @@
 """Slide charts for the passer-by contact runs (RPP vs MPPI) from extract_for_charts JSON.
 
-Usage: python3 scripts/sim/plot_walker_contact.py <extract.json> ros2_ws/src/hospital_sim/maps/hospital_lobby.pgm <out_dir>
+Usage: python3 scripts/sim/plot_walker_contact.py <extract.json> ros2_ws/src/hospital_sim/maps/hospital_lobby.pgm <out_dir> [source_label]
+source_label (default contact_poses_walkfix_20261202) names the raw pose folder in the chart footer.
+Discomfort time sums every passerby_* key of a run (2 walkers, or 4 with hospital_lobby_crowd_layout.yaml).
 Writes walkfix_fig1..4 PNGs (min gap per run, gap vs time, corridor trajectories, time within 20 cm).
 """
 import sys, json, os
@@ -17,13 +19,15 @@ plt.rcParams.update({"axes.unicode_minus":False,"font.size":13,"axes.edgecolor":
  "xtick.color":"#5a5a5a","ytick.color":"#5a5a5a","axes.spines.top":False,"axes.spines.right":False,"axes.grid":True,
  "grid.color":"#e6e6e6","grid.linewidth":0.8,"figure.facecolor":"white","axes.facecolor":"white","savefig.dpi":200})
 RPP="#257de0"; MPPI="#f47230"; INK="#2b2b2b"; MUTED="#7a7a7a"
-ext_path,pgm,out=sys.argv[1:4]; os.makedirs(out,exist_ok=True)
+ext_path,pgm,out=sys.argv[1:4]; label=sys.argv[4] if len(sys.argv)>4 else "contact_poses_walkfix_20261202"; os.makedirs(out,exist_ok=True)
 d=json.load(open(ext_path))
 runs={"rpp":[],"mppi":[]}
 for k in sorted(d): runs[d[k]["ctl"]].append((k,d[k]))
 names=lambda c:"~".join([runs[c][0][0][-6:],runs[c][-1][0][-6:]])
-SRC=f"출처: Gazebo 실제 자세 기록 results/contact_poses_walkfix_20261202 (행인 약국 출발 시 시작, RPP {names('rpp')}, MPPI {names('mppi')})"
+SRC=f"출처: Gazebo 실제 자세 기록 results/{label} (행인 약국 출발 시 시작, RPP {names('rpp')}, MPPI {names('mppi')})"
 CTLS=[("rpp",RPP,"RPP"),("mppi",MPPI,"MPPI")]
+def walkers(v): return sorted(k for k in v if k.startswith("passerby_"))
+def near(v): return sum(v[w]["s_gap_lt0.2"] for w in walkers(v))
 def nover(c): return sum(1 for _,v in runs[c] if v["passerby_1"]["s_gap_le0"]>0.2)
 # fig1
 fig,ax=plt.subplots(figsize=(8,5.6))
@@ -38,7 +42,7 @@ for xi,(c,col,name) in enumerate(CTLS):
     for grp in groups:
         y=sum(a for a,_ in grp)/len(grp)
         ax.annotate(", ".join(f"{r}회 {a:+.1f}" for a,r in grp),(xi,y),xytext=(14,-4),textcoords="offset points",fontsize=10,color=INK)
-ax.set_xticks([0,1]); ax.set_xticklabels([f"{n}\n겹침 {nover(c)}/5" for c,_,n in CTLS])
+ax.set_xticks([0,1]); ax.set_xticklabels([f"{n}\n겹침 {nover(c)}/{len(runs[c])}" for c,_,n in CTLS])
 ax.set_xlim(-0.5,1.6); ax.set_ylim(-16,max(12,max(v['passerby_1']['gap_min']*100 for c in runs for _,v in runs[c])+5))
 ax.text(1.55,-14.5,"0 아래 = 로봇·행인 충돌 형상이 겹침",ha="right",color=MUTED,fontsize=11)
 ax.set_ylabel("passerby_1 최소 틈 (cm)")
@@ -86,7 +90,7 @@ fig.tight_layout(rect=(0,0.03,1,0.93)); fig.savefig(os.path.join(out,"walkfix_fi
 # fig4
 fig,ax=plt.subplots(figsize=(8,5.2))
 for xi,(c,col,_) in enumerate(CTLS):
-    pts=sorted((v["passerby_1"]["s_gap_lt0.2"]+v["passerby_2"]["s_gap_lt0.2"],i+1) for i,(k,v) in enumerate(runs[c]))
+    pts=sorted((near(v),i+1) for i,(k,v) in enumerate(runs[c]))
     groups=[]
     for s_,r in pts:
         ax.scatter(xi,s_,s=110,color=col,edgecolor="white",linewidth=2,zorder=3)
@@ -98,9 +102,9 @@ for xi,(c,col,_) in enumerate(CTLS):
 ax.set_xticks([0,1]); ax.set_xticklabels(["RPP","MPPI"]); ax.set_xlim(-0.5,1.7)
 ax.set_ylabel("행인과 틈 20 cm 미만이었던 시간 (s)")
 ax.set_title("불편 거리 안에 머문 시간, 회차별 (CrowdNav discomfort 기준)",loc="left",fontsize=14,color=INK,pad=12)
-fig.text(0.01,0.01,"passerby_1 + passerby_2 합계. "+SRC,fontsize=8,color=MUTED,wrap=True)
+fig.text(0.01,0.01,"행인 "+str(len(walkers(runs['rpp'][0][1])))+"명 합계. "+SRC,fontsize=8,color=MUTED,wrap=True)
 fig.tight_layout(rect=(0,0.06,1,1)); fig.savefig(os.path.join(out,"walkfix_fig4_discomfort_time.png")); plt.close(fig)
 for c,_,n in CTLS:
-    print(n,"overlap",nover(c),"/5 gap_min cm",[round(v['passerby_1']['gap_min']*100,1) for _,v in runs[c]],
-          "s_lt0.2",[round(v['passerby_1']['s_gap_lt0.2']+v['passerby_2']['s_gap_lt0.2'],2) for _,v in runs[c]],
+    print(n,"overlap",nover(c),f"/{len(runs[c])} gap_min cm",[round(v['passerby_1']['gap_min']*100,1) for _,v in runs[c]],
+          "s_lt0.2",[round(near(v),2) for _,v in runs[c]],
           "s_le0",[v['passerby_1']['s_gap_le0'] for _,v in runs[c]],"path_m",[v['path_len_m'] for _,v in runs[c]])

@@ -54,6 +54,7 @@ SCENARIOS: Dict[str, Scenario] = {
     "walk_mppi": Scenario("행인 이동 + MPPI 전체 배송", ("walkers:=true", "decor:=true", "controller:=mppi")),
     # Same, but the walkers start when the robot leaves the pharmacy, so passerby_1 meets it head-on in the
     # corridor at the same point every run (walk_* start on to_pharmacy and the meeting point drifted).
+    # 4 walkers instead of 2: same scenarios with --extra layout:=hospital_lobby_crowd_layout.yaml.
     "walkfix_rpp": Scenario("행인 이동(약국 출발 시 시작) + RPP 전체 배송",
                             ("walkers:=true", "walkers_start:=to_waiting_room", "decor:=true", "controller:=rpp")),
     "walkfix_mppi": Scenario("행인 이동(약국 출발 시 시작) + MPPI 전체 배송",

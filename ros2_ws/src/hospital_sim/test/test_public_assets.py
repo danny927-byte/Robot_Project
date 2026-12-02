@@ -62,7 +62,7 @@ class PublicAssetTests(unittest.TestCase):
         import yaml
         config = Path(__file__).resolve().parents[1] / 'config'
         patients, passersby = dict(pa.PATIENT_VARIANTS), dict(pa.PASSERBY_VARIANTS)
-        for layout_file in ('hospital_layout.yaml', 'hospital_lobby_layout.yaml'):
+        for layout_file in ('hospital_layout.yaml', 'hospital_lobby_layout.yaml', 'hospital_lobby_crowd_layout.yaml'):
             layout = yaml.safe_load((config / layout_file).read_text())
             for name, spec in layout['people'].items():
                 with self.subTest(layout=layout_file, person=name):
