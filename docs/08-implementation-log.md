@@ -1331,3 +1331,52 @@ main b5e3c5f. Remote Control로 서버(`~/Robot_Project-walkers`)에서 측정�
 - 같은 날 배송 중 호출은 2/3 성공. 무료 등급은 시간대에 따라 과부하가 심하다. 시연에는 유료 키나 다른 API를 검토한다.
 - 측정 중 발견: `scripts/make_mock_documents.py`가 페이지 높이를 1100 px로 고정해, 약이 2개인 처방전은 두 번째 약의 일수와 주의사항이 잘렸다. 행 수에 맞춰 높이를 늘리도록 고쳤다(약 1개 처방은 그대로 1100 px). 측정은 서버 임시 사본으로 했다.
 - 원본: 서버 Remote Control scratchpad `llmeval/results.jsonl`.
+
+## 만남 조건을 고정한 RPP vs MPPI 행인 접촉 — 2026-12-02
+
+브랜치 `claude/project-thread-oeo0sa` 954fd9e. Remote Control로 서버(`~/Robot_Project-walkers`, `colcon build --symlink-install`, 빠른 테스트 10 통과)에서 측정했다.
+
+**왜 다시 쟀나**: 위 두 측정(walk_rpp·walk_mppi)은 행인이 `to_pharmacy`(약국으로 출발)에 걷기 시작해, 로봇이 약국을 나오는 시각에 따라 만나는 곳이 달랐다. RPP 5회 중 4회는 시뮬 약 135 s에 약국 문 앞(y≈16)에 멈춘 passerby_1을 만났고, MPPI 5회 중 4회는 151–170 s에 복도 중간(y≈12.7)에서 만났다. MPPI가 135 s에 만난 1회(5회차)는 −1 mm였다. 그래서 "RPP 겹침 2 vs MPPI 0"은 제어기 차이와 만남 조건 차이를 구분하지 못한다.
+
+**변경**
+
+- `hospital.launch.py`·`delivery_demo.launch.py`: `walkers_start`(기본 `to_pharmacy`, 이전과 같음). `to_waiting_room`이면 로봇이 약국을 떠날 때(봉투 대조 뒤) 행인이 걷기 시작한다(`passerby_walker`의 `start_on_state`).
+- `demo_harness.py`: `walkfix_rpp`, `walkfix_mppi` = `walk_*` + `walkers_start:=to_waiting_room`.
+
+**측정**: `python3 scripts/sim/demo_harness.py walkfix_rpp walkfix_mppi --runs 5 --extra layout:=hospital_lobby_layout.yaml`, 2026-12-02 12:15–13:07, 절전 방지 잠금. 하네스 옆에서 `pose_logger.py`로 Gazebo 실제 자세 약 20 Hz 기록, `analyze.py`로 틈 계산(방법은 위 "RPP 행인 실제 접촉"과 같음: 로봇 원 r 0.20 m와 행인 충돌 박스 사이 거리, 0 이하 = 겹침, 접촉 센서 확인 아님).
+
+| 회차 (실행 폴더) | 제어기 | passerby_1 최소 틈 | 겹침 표본 / 기간 | 최소 중심 거리 | passerby_2 최소 틈 | "collision ahead" 줄 수 |
+|---|---|---|---|---|---|---|
+| 121539 | RPP | −0.094 m | 106 / 5.32 s | 0.495 m | −0.008 m (2 / 0.05 s) | 15 |
+| 122052 | RPP | −0.127 m | 167 / 8.42 s | 0.457 m | −0.028 m (15 / 0.96 s) | 17 |
+| 122609 | RPP | −0.126 m | 125 / 6.29 s | 0.469 m | −0.002 m (1) | 9 |
+| 123124 | RPP | −0.063 m | 21 / 1.02 s | 0.523 m | +0.648 m | 0 |
+| 123637 | RPP | −0.127 m | 116 / 6.79 s | 0.464 m | +0.266 m | 11 |
+| 124150 | MPPI | +0.071 m | 0 | 0.667 m | +0.983 m | – |
+| 124701 | MPPI | −0.066 m | 49 / 2.43 s | 0.521 m | +0.407 m | – |
+| 125212 | MPPI | +0.042 m | 0 | 0.638 m | +0.670 m | – |
+| 125723 | MPPI | −0.041 m | 18 / 0.85 s | 0.555 m | +0.416 m | – |
+| 130235 | MPPI | −0.050 m | 21 / 1.01 s | 0.544 m | +0.557 m | – |
+
+| 항목 (각 5회) | RPP | MPPI |
+|---|---|---|
+| 결과 | 5/5 `done virtual_handover` | 5/5 |
+| 미션 시간 (실제 s) | 187.3–192.5 (중앙 191.0) | 185.9–188.8 (중앙 187.3) |
+| 출발점 복귀 | 5/5, 52.5–53.2 s, 0.066–0.136 m | 5/5, 52.9–53.1 s, 0.043–0.165 m |
+| passerby_1 겹침(수 cm, 여러 표본) | 5회 | 3회 |
+| passerby_1 최소 틈 | −0.127 ~ −0.063 m | −0.066 ~ +0.071 m |
+| 겹침 기간 | 1.02–8.42 s | 0–2.43 s |
+| 실제 최소 중심 거리 | 0.457–0.523 m | 0.521–0.667 m |
+| 행인 멈춤 합계 (하네스) | 3.8–10.4 s | 3.3–6.8 s |
+| Nav2 회복 동작 / 진행 실패 | 0 / 0 | 0 / 0 |
+
+- passerby_1 최근접 시각이 10회 모두 시뮬 143.4–145.8 s로 모였다. 만남 조건 고정이 동작했다(10개 launch.log 모두 `passerby_walker: start on to_waiting_room` 1회).
+- 같은 조건에서는 두 제어기 모두 passerby_1과 겹쳤다. MPPI가 덜 깊고(최대 6.6 cm vs 12.7 cm) 짧다(최대 2.4 s vs 8.4 s). 위 두 측정의 "겹침 RPP 2 vs MPPI 0"은 만남 조건 차이가 섞인 결과로 고쳐 읽는다.
+- 이번에는 RPP도 spin이 없었다. "collision ahead" 경고는 RPP 4회에서 9–17줄. MPPI는 이 경고를 내지 않는 제어기라 0은 비교 근거가 아니다.
+- 원본: 하네스 `~/Robot_Project-walkers/results/demo/20261202-121539/`(summary.md, runs.csv, harness.log), 실행 폴더 `~/Robot_Project-walkers/data/runtime/demo/20261202-{121539,122052,122609,123124,123637,124150,124701,125212,125723,130235}`, 위치 기록·분석 `~/Robot_Project/results/contact_poses_walkfix_20261202/`(`poses_rpp/`, `poses_mppi/`, `contact_summary.txt`, Git 제외).
+
+**미확인**
+
+- 원인: 행인은 로봇이 앞 0.8 m 안에 들어오면 멈추는데(`pause_dist`), 멈춘 행인 옆을 지나는 경로가 행인 충돌 박스(앞쪽 0.34 m)와 겹친다. costmap inflation·로봇 반경 여유를 늘리면 줄어드는지는 재지 않았다.
+- 행인은 set_pose로 옮기는 정적 모델이라 겹쳐도 밀리지 않는다. "충돌"이 아니라 "충돌 형상 겹침"이다.
+- 5회씩이라 겹침 5/5 vs 3/5의 차이는 통계적으로 유의하지 않다(Fisher 정확 검정 양측 p≈0.44). 깊이·기간도 분포가 겹친다: MPPI 가장 깊은 회차(−6.6 cm, 2.43 s)가 RPP 가장 얕은 회차(−6.3 cm, 1.02 s)보다 깊고 길다.
