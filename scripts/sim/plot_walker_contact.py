@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 from matplotlib import font_manager as fm
 from matplotlib.patches import Circle
 fonts=[f.name for f in fm.fontManager.ttflist]
-for cand in ("NanumGothic","Noto Sans CJK KR","Noto Sans KR","UnDotum","Baekmuk Gulim"):
+for cand in ("NanumGothic","Noto Sans CJK KR","Noto Sans KR","Noto Sans CJK JP","UnDotum","Baekmuk Gulim"):  # CJK .ttc registers as JP but has Hangul
     if cand in fonts: plt.rcParams["font.family"]=cand; break
 else: print("WARNING: no Korean font found", sorted(set(f for f in fonts if "CJK" in f or "Nanum" in f)))
 plt.rcParams.update({"axes.unicode_minus":False,"font.size":13,"axes.edgecolor":"#9c9c9c","axes.labelcolor":"#3a3a3a",
@@ -30,11 +30,14 @@ fig,ax=plt.subplots(figsize=(8,5.6))
 ax.axhspan(-20,0,color="#f1f1f1",zorder=0); ax.axhline(0,color=INK,lw=1.2,zorder=1)
 for xi,(c,col,name) in enumerate(CTLS):
     pts=sorted(((v["passerby_1"]["gap_min"]*100,i+1) for i,(k,v) in enumerate(runs[c])))
-    last=None
-    for j,(g,r) in enumerate(pts):
+    groups=[]
+    for g,r in pts:
         ax.scatter(xi,g,s=110,color=col,edgecolor="white",linewidth=2,zorder=3)
-        dy=0 if last is None or g-last>1.6 else 10; last=g if dy==0 else last
-        ax.annotate(f"{r}회 {g:+.1f}",(xi,g),xytext=(14,-4+dy),textcoords="offset points",fontsize=10,color=INK)
+        if groups and g-groups[-1][-1][0]<1.6: groups[-1].append((g,r))
+        else: groups.append([(g,r)])
+    for grp in groups:
+        y=sum(a for a,_ in grp)/len(grp)
+        ax.annotate(", ".join(f"{r}회 {a:+.1f}" for a,r in grp),(xi,y),xytext=(14,-4),textcoords="offset points",fontsize=10,color=INK)
 ax.set_xticks([0,1]); ax.set_xticklabels([f"{n}\n겹침 {nover(c)}/5" for c,_,n in CTLS])
 ax.set_xlim(-0.5,1.6); ax.set_ylim(-16,max(12,max(v['passerby_1']['gap_min']*100 for c in runs for _,v in runs[c])+5))
 ax.text(1.55,-14.5,"0 아래 = 로봇·행인 충돌 형상이 겹침",ha="right",color=MUTED,fontsize=11)

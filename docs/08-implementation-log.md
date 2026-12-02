@@ -1372,6 +1372,7 @@ main b5e3c5f. Remote Control로 서버(`~/Robot_Project-walkers`)에서 측정�
 
 - passerby_1 최근접 시각이 10회 모두 시뮬 143.4–145.8 s로 모였다. 만남 조건 고정이 동작했다(10개 launch.log 모두 `passerby_walker: start on to_waiting_room` 1회).
 - 같은 조건에서는 두 제어기 모두 passerby_1과 겹쳤다. MPPI가 덜 깊고(최대 6.6 cm vs 12.7 cm) 짧다(최대 2.4 s vs 8.4 s). 위 두 측정의 "겹침 RPP 2 vs MPPI 0"은 만남 조건 차이가 섞인 결과로 고쳐 읽는다.
+- 불편 거리(틈 0.2 m 미만, CrowdNav discomfort) 안에 머문 시간(passerby_1+2 합): RPP 3.24–13.81 s, MPPI 2.16–5.36 s. 로봇 주행 거리: RPP 51.14–51.58 m, MPPI 52.07–52.32 m(약 0.8 m 길게 돌아감). `scripts/sim/plot_walker_contact.py` 출력, 입력 `~/Robot_Project/results/contact_poses_walkfix_20261202/walkfix_20261202_extract.json`(sha256 566d8f5f…0402c1), 그림 같은 폴더 `charts/`.
 - 이번에는 RPP도 spin이 없었다. "collision ahead" 경고는 RPP 4회에서 9–17줄. MPPI는 이 경고를 내지 않는 제어기라 0은 비교 근거가 아니다.
 - 원본: 하네스 `~/Robot_Project-walkers/results/demo/20261202-121539/`(summary.md, runs.csv, harness.log), 실행 폴더 `~/Robot_Project-walkers/data/runtime/demo/20261202-{121539,122052,122609,123124,123637,124150,124701,125212,125723,130235}`, 위치 기록·분석 `~/Robot_Project/results/contact_poses_walkfix_20261202/`(`poses_rpp/`, `poses_mppi/`, `contact_summary.txt`, Git 제외).
 
