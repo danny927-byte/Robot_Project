@@ -46,7 +46,8 @@ people:
     asset: patient_yellow
 # Standing bystanders in the corridor. Not patients: no seat, never a delivery target.
 # `walk` (optional): scripts/passerby_walker.py moves them back and forth along `path` once the robot
-# leaves for the pharmacy (launch walkers:=true). `pose` is the standing pose otherwise (walkers:=false,
+# leaves for the pharmacy (launch walkers:=true), or when it leaves the pharmacy with walkers_start:=to_waiting_room
+# (same corridor encounter every run). `pose` is the standing pose otherwise (walkers:=false,
 # the scene of all runs before 2026-12-01). Walkers never enter the waiting room.
 passersby:
   passerby_1:

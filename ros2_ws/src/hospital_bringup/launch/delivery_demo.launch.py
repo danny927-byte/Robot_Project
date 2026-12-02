@@ -67,6 +67,8 @@ def generate_launch_description():
         DeclareLaunchArgument("headless", default_value="true"),
         DeclareLaunchArgument("search_strategy", default_value="fixed", choices=["fixed", "coverage_cost"]),
         DeclareLaunchArgument("walkers", default_value="false", description="moving passers-by (layout walk blocks)"),
+        DeclareLaunchArgument("walkers_start", default_value="to_pharmacy",
+                              description="mission state that starts the walkers; to_waiting_room fixes the corridor encounter"),
         DeclareLaunchArgument("decor", default_value="false", description="static decor people (layout decor block)"),
         DeclareLaunchArgument("llm", default_value="false",
                               description="medication guidance by LLM API (needs a Gemini key); false = template"),
@@ -78,6 +80,8 @@ def generate_launch_description():
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
         DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
         DeclareLaunchArgument("nav2_settle_s", default_value="3.0"),
+        DeclareLaunchArgument("nav2_extra", default_value="",
+                              description="extra Nav2 params file in hospital_bringup/config/ (nav2_wide_inflation.yaml)"),
         DeclareLaunchArgument("nav2_params", default_value=[
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
 
@@ -86,6 +90,7 @@ def generate_launch_description():
                                                    "layout": layout_name,
                                                    "robot": LaunchConfiguration("robot"),
                                                    "walkers": LaunchConfiguration("walkers"),
+                                                   "walkers_start": LaunchConfiguration("walkers_start"),
                                                    "decor": LaunchConfiguration("decor")}.items()),
         # Give Gazebo time to start and the robot to spawn before localisation starts.
         TimerAction(period=8.0, actions=[
@@ -93,7 +98,8 @@ def generate_launch_description():
                                      launch_arguments={"controller": LaunchConfiguration("controller"),
                                                        "params": LaunchConfiguration("nav2_params"),
                                                        "layout": layout_name,
-                                                       "robot": LaunchConfiguration("robot")}.items()),
+                                                       "robot": LaunchConfiguration("robot"),
+                                                       "nav2_extra": LaunchConfiguration("nav2_extra")}.items()),
         ]),
 
         Node(package="delivery_mission", executable="qr_scanner_node", name="qr_scanner", output="screen",

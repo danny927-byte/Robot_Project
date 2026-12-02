@@ -12,6 +12,7 @@ An explicit map:= takes precedence over the layout's map.
 robot:=delivery_bot|turtlebot4 (default delivery_bot) adds that robot's nav2_overrides file from
 share/hospital_sim/config/robots.yaml (e.g. config/nav2_turtlebot4.yaml) after params:=,
 so footprint and laser ranges follow the robot while the controller block stays shared.
+nav2_extra:=<file in hospital_bringup/config/> is loaded after that (e.g. nav2_wide_inflation.yaml).
 
 A watchdog (scripts/nav2_bringup_watchdog.py) finishes a lifecycle bringup that got stuck
 (aborted or hung manager) by driving the nodes directly (watchdog:=false to disable).
@@ -42,6 +43,9 @@ def generate_launch_description():
                               description="robot profile in share/hospital_sim/config/robots.yaml"),
         DeclareLaunchArgument("map", default_value="", description="map yaml; empty = the layout's map"),
         DeclareLaunchArgument("watchdog", default_value="true"),
+        DeclareLaunchArgument("nav2_extra", default_value="",
+                              description="extra params file in hospital_bringup/config/, loaded last "
+                                          "(e.g. nav2_wide_inflation.yaml)"),
         OpaqueFunction(function=_launch_setup),
     ])
 
@@ -65,6 +69,12 @@ def _launch_setup(context):
     params = [LaunchConfiguration("params")]
     if overrides:
         params.append(os.path.join(get_package_share_directory("hospital_bringup"), "config", overrides))
+    extra = LaunchConfiguration("nav2_extra").perform(context)
+    if extra:
+        extra_path = os.path.join(get_package_share_directory("hospital_bringup"), "config", extra)
+        if not os.path.isfile(extra_path):
+            raise RuntimeError(f"nav2_extra not found: {extra_path}")
+        params.append(extra_path)
     common = params + [{"use_sim_time": True}]
     initial_pose = {"initial_pose.x": float(sx), "initial_pose.y": float(sy), "initial_pose.z": 0.0,
                     "initial_pose.yaw": float(syaw)}

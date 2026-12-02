@@ -1,0 +1,19 @@
+# Wider obstacle margin (improvement A, 2026-12-02): loaded after nav2_<controller>.yaml (and the robot
+# overrides) with nav2_extra:=nav2_wide_inflation.yaml. Same values for every controller.
+# Default 0.55 m / 3.0: the cost already falls to ~20% of inscribed 0.3 m past the robot radius, so both
+# controllers passed walkers' legs (the only part the 25 cm lidar sees) close enough to overlap the body.
+# 1.5 m doors (pharmacy, waiting room): door centre is 0.75 m from both jambs -> cost
+# 252 * exp(-2.0 * (0.75 - 0.22)) ~ 87, below inscribed 253 and MPPI critical_cost 300.
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      inflation_layer:
+        inflation_radius: 0.9
+        cost_scaling_factor: 2.0
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      inflation_layer:
+        inflation_radius: 0.9
+        cost_scaling_factor: 2.0
