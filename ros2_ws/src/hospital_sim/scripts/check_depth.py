@@ -74,6 +74,9 @@ def main():
             rclpy.spin_once(node, timeout_sec=0.5)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except Exception:  # noqa: BLE001 - RCLError "context is not valid" when launch shuts down first
+        if rclpy.ok():
+            raise
     finally:
         ok = node.result
         node.destroy_node()

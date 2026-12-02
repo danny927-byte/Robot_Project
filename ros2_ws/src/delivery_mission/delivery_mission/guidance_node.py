@@ -101,6 +101,8 @@ class GuidanceNode(Node):
                                                       encoding="utf-8")
         except OSError as exc:
             self.get_logger().warn(f"guidance {did}: not saved ({exc})")
+        if not rclpy.ok():  # launch shut down while the LLM was answering: the file above is enough
+            return
         self.get_logger().info(f"guidance ready {did}: source={g.source} reason={g.reason or '-'} "
                                f"latency={g.latency_s:.2f}s model={g.model or '-'}")
         self.pub.publish(String(data=json.dumps(payload, ensure_ascii=False)))
