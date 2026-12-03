@@ -215,7 +215,7 @@ def summarize(records: List[RunRecord], expected_state: str = "done", expected_r
     """Markdown summary: outcome counts, times of passing runs, start-up incidents, failures."""
     n = len(records)
     passed = [r for r in records if check_expectation(r, expected_state, expected_reason)]
-    out = [f"| 항목 | 값 |", "|---|---|",
+    out = ["| 항목 | 값 |", "|---|---|",
            f"| 실행 | {n}회 |",
            f"| 기대 결과 `{expected_state}`{(' ' + expected_reason) if expected_reason else ''} | {len(passed)} / {n} |"]
     states = {}

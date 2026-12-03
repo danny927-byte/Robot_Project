@@ -18,7 +18,6 @@ import json
 import os
 import re
 import time
-import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -179,7 +178,7 @@ def make_guidance(rec: Record, backend: Optional[Backend], timeout_s: float = 30
     t0 = clock()
     try:
         text = backend.generate(rec, timeout_s).strip()
-    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError, RuntimeError) as exc:
+    except Exception as exc:  # noqa: BLE001 - any LLM failure (e.g. http.client.IncompleteRead) -> template
         return Guidance(fallback, "template", f"llm_error:{type(exc).__name__}:{str(exc)[:80]}",
                         clock() - t0, backend.name)
     latency = clock() - t0

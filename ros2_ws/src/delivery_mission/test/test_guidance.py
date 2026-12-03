@@ -1,4 +1,5 @@
 """Medication guidance checks (no ROS, no network): number checks, template fallback, the example record."""
+import http.client
 import json
 import os
 import sys
@@ -64,7 +65,7 @@ class GuidanceTests(unittest.TestCase):
 
     def test_errors_and_slow_replies_fall_back(self):
         for exc in (urllib.error.URLError("down"), TimeoutError("slow"), ValueError("bad json"), KeyError("text"),
-                    TypeError("list indices")):
+                    TypeError("list indices"), http.client.IncompleteRead(b"{"), AttributeError("strip")):
             with self.subTest(exc=type(exc).__name__):
                 g = G.make_guidance(self.rec, FakeBackend(exc=exc))
                 self.assertEqual(g.source, "template")
