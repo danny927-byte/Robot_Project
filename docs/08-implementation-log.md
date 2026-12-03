@@ -1538,4 +1538,8 @@ main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인�
 - 종료 코드: `--parse-only`와 반복 실행이 결과와 관계없이 0을 반환했다. 이제 기대와 다른 실행이 있거나 실행이 없으면 1이다.
 - 검증: 클라우드 컨테이너(ROS 없음) `pytest scripts/sim` 18 passed(새 합성 로그 테스트: 취소 뒤 복귀 성공, 복귀 취소된 prep_timeout, 주입 실패·미적용, 종료 코드).
 - 이전 결과에 대한 영향: `done` 실행은 복귀 직전 목표(전달 접근)가 이미 성공으로 끝나 취소 결과가 끼지 않으므로 복귀 집계가 바뀌지 않는다. 2026-11-30 하네스 기록의 `prep_timeout`·`late_nav2` 1회씩은 복귀 성공과 주입 성공을 따로 확인해 적었다. 서버 원본 로그를 새 파서로 다시 읽지는 않았다.
-- **미확인**: 서버에서 실제 `bt_navigator` 시작 줄 형식(`%.2f`)과 미션 `return_home` 좌표 표기가 일치하는지 1회 실행으로 확인해야 한다. 어긋나면 복귀가 모두 `no_result`로 나온다.
+- 서버 확인(b935ebb, 작업 폴더 `~/Robot_Project-pr60`, colcon build 6개 패키지 오류 0): apt OpenCV 4.6.0에서 delivery_mission 54 passed(QR 5개 포함), 나머지 패키지와 `scripts/sim` 123 passed·2 skipped. 하네스 3회 모두 종료 코드 0, 기대 결과 1/1.
+  - `walk_mppi`(로비, `llm:=true screen:=true`): `done virtual_handover`, 복귀 succeeded 53.0 s(0.099 m). Gemini 503 → 문장 틀, `guidance shown ... source=template`. `results/demo/20261203-234143`.
+  - `prep_timeout`: `failed preparation_timeout` + 복귀 succeeded 54.6 s(0.091 m). 이 실행은 planner_server change_state 응답 유실로 감시 노드가 1회 개입해 Nav2 대기 19.0 s. `--parse-only ... --expect-return` 종료 코드 0, `--expect done` 1. `results/demo/20261203-234714`.
+  - `late_nav2`: 주입 reset·direct-up 모두 exit=0, Nav2 대기 16.0 s, `done` + 복귀 succeeded 36.8 s(0.094 m). `results/demo/20261203-235121`.
+  - 세 실행 모두 `return_home -> home (x, y)`와 `Begin navigating ... to (x, y)` 좌표 표기가 같아 복귀 결과가 `no_result` 없이 읽혔다.
