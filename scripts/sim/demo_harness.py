@@ -26,10 +26,10 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from demo_log_parse import RunRecord, check_expectation, parse_run, summarize  # noqa: E402
+from demo_log_parse import Expectation, RunRecord, check_expectation, parse_run, summarize  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN_SCRIPT = ROOT / "scripts/sim/run_delivery_demo.sh"
@@ -43,7 +43,17 @@ class Scenario:
     expect_state: str = "done"
     expect_reason: str = "virtual_handover"
     env: Dict[str, str] = field(default_factory=dict)
+    expect_return: bool = False              # the robot must also be back at the start
+    expect_nav2_wait_s: Optional[float] = None  # late-Nav2 injection: the mission must have waited
 
+    @property
+    def expectation(self) -> Expectation:
+        return Expectation(self.expect_state, self.expect_reason, self.expect_return, self.expect_nav2_wait_s)
+
+
+# direct-up runs 8 s after /delivery/start; a normal start is ready in about 0.1 s. Less than this means the
+# reset did not take effect, and the run says nothing about a late Nav2.
+LATE_NAV2_MIN_WAIT_S = 2.0
 
 SCENARIOS: Dict[str, Scenario] = {
     "normal": Scenario("기본 설정(RPP, fixed 탐색) 전체 배송"),
@@ -69,18 +79,18 @@ SCENARIOS: Dict[str, Scenario] = {
     "coverage_cost": Scenario("coverage_cost 탐색 전략 전체 배송", ("search_strategy:=coverage_cost",)),
     "prep_timeout": Scenario(
         "조제 시간 초과 실패 경로: 약국 조제 600 s, 미션 대기 한도 30 s → failed 후 출발점 복귀",
-        ("prep_time_s:=600.0", "prep_timeout_s:=30.0"), "failed", "preparation_timeout"),
+        ("prep_time_s:=600.0", "prep_timeout_s:=30.0"), "failed", "preparation_timeout", expect_return=True),
     "late_nav2": Scenario(
         "Nav2 늦은 시작 주입: 시작 직전 주행 그룹 RESET, 시작 8 s 뒤 감시 노드처럼 직접 configure·activate"
         " → 미션이 nav2_settle_s만큼 기다린 뒤 배송 완료",
         env={"PRE_START_HOOK": f"{INJECT} reset",
-             "POST_START_HOOK": f"sleep 8 && {INJECT} direct-up"}),
+             "POST_START_HOOK": f"sleep 8 && {INJECT} direct-up"}, expect_nav2_wait_s=LATE_NAV2_MIN_WAIT_S),
     "late_nav2_nosettle": Scenario(
         "late_nav2와 같은 주입에서 미션의 대기(nav2_settle_s)를 끔 → 막 켜진 bt_navigator가 첫 목표를"
         " 'Initial robot pose is not available'로 중단해도 주행 재시도(nav_retry_delay_s 2 s)로 배송 완료",
         ("nav2_settle_s:=0.0",),
         env={"PRE_START_HOOK": f"{INJECT} reset",
-             "POST_START_HOOK": f"sleep 8 && {INJECT} direct-up"}),
+             "POST_START_HOOK": f"sleep 8 && {INJECT} direct-up"}, expect_nav2_wait_s=LATE_NAV2_MIN_WAIT_S),
 }
 
 
@@ -114,7 +124,7 @@ def write_outputs(out: Path, rows: List[Tuple[str, RunRecord]]) -> None:
         w.writeheader()
         for name, rec in rows:
             sc = SCENARIOS.get(name)
-            ok = check_expectation(rec, sc.expect_state, sc.expect_reason) if sc else ""
+            ok = check_expectation(rec, sc.expectation) if sc else ""
             w.writerow({"scenario": name, "expected_ok": ok, **rec.row()})
     parts = [f"# 배송 데모 하네스 결과 — {datetime.now():%Y-%m-%d %H:%M}", ""]
     for name in dict.fromkeys(n for n, _ in rows):
@@ -122,11 +132,18 @@ def write_outputs(out: Path, rows: List[Tuple[str, RunRecord]]) -> None:
         sc = SCENARIOS.get(name, Scenario(name))
         args = " ".join(sorted({r.args for r in recs if r.args}))
         parts += [f"## {name}", "", sc.description + (f" (`{args}`)" if args else ""), "",
-                  summarize(recs, sc.expect_state, sc.expect_reason), ""]
+                  summarize(recs, sc.expectation), ""]
     (out / "summary.md").write_text("\n".join(parts), encoding="utf-8")
 
 
-def main() -> int:
+def exit_code(rows: List[Tuple[str, RunRecord]], scenarios: Dict[str, Scenario]) -> int:
+    """0 only if there was at least one run and every run met its scenario's expectation."""
+    if not rows:
+        return 1
+    return 0 if all(check_expectation(rec, scenarios[name].expectation) for name, rec in rows) else 1
+
+
+def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("scenarios", nargs="*", help="scenario names (see --list)")
     p.add_argument("--runs", type=int, default=1, help="runs per scenario")
@@ -137,20 +154,24 @@ def main() -> int:
     p.add_argument("--parse-only", nargs="+", type=Path, metavar="RUN_DIR", help="summarize existing run dirs")
     p.add_argument("--expect", default="done", help="--parse-only: expected terminal state")
     p.add_argument("--expect-reason", default="", help="--parse-only: regex for the expected reason")
-    a = p.parse_args()
+    p.add_argument("--expect-return", action="store_true", help="--parse-only: also require a successful return home")
+    p.add_argument("--min-nav2-wait", type=float, help="--parse-only: require this Nav2 wait (s), e.g. late_nav2 runs")
+    a = p.parse_args(argv)
 
     if a.list:
         for name, sc in SCENARIOS.items():
             print(f"{name:14s} {sc.description}\n{'':14s} launch: {' '.join(sc.launch_args) or '(기본)'}; "
-                  f"기대: {sc.expect_state} {sc.expect_reason}")
+                  f"기대: {sc.expectation.label()}")
         return 0
     if a.parse_only:
         recs = [parse_run(d) for d in a.parse_only if d.is_dir()]
-        print(summarize(recs, a.expect, a.expect_reason))
+        sc = Scenario("기존 실행 다시 요약", (), a.expect, a.expect_reason,
+                      expect_return=a.expect_return, expect_nav2_wait_s=a.min_nav2_wait)
+        print(summarize(recs, sc.expectation))
         if a.out:
-            SCENARIOS.setdefault("parsed", Scenario("기존 실행 다시 요약", (), a.expect, a.expect_reason))
+            SCENARIOS.setdefault("parsed", sc)
             write_outputs(a.out, [("parsed", r) for r in recs])
-        return 0
+        return exit_code([("parsed", r) for r in recs], {"parsed": sc})
     unknown = [s for s in a.scenarios if s not in SCENARIOS]
     if not a.scenarios or unknown:
         p.error(f"scenario required; unknown: {unknown}. Known: {', '.join(SCENARIOS)}")
@@ -178,9 +199,12 @@ def main() -> int:
                 write_outputs(out, rows)   # keep partial results if the server dies mid-batch
     except KeyboardInterrupt:
         log("interrupted; partial results kept")
+        interrupted = True
+    else:
+        interrupted = False
     write_outputs(out, rows)
     print((out / "summary.md").read_text(encoding="utf-8"))
-    return 0
+    return 130 if interrupted else exit_code(rows, SCENARIOS)
 
 
 if __name__ == "__main__":

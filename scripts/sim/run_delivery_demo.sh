@@ -80,12 +80,14 @@ EP=$!
 if [ -n "${PRE_START_HOOK:-}" ]; then
   echo "== pre-start: $PRE_START_HOOK" >> "$OUT/hook.log"
   bash -c "$PRE_START_HOOK" >> "$OUT/hook.log" 2>&1
+  echo "== pre-start exit=$?" >> "$OUT/hook.log"   # demo_log_parse: a failed injection fails the run
 fi
 timeout 30 ros2 service call /delivery/start std_srvs/srv/Trigger > "$OUT/start.log" 2>&1
 tail -1 "$OUT/start.log"
 if [ -n "${POST_START_HOOK:-}" ]; then
   echo "== post-start: $POST_START_HOOK" >> "$OUT/hook.log"
   bash -c "$POST_START_HOOK" >> "$OUT/hook.log" 2>&1
+  echo "== post-start exit=$?" >> "$OUT/hook.log"
 fi
 
 START=$SECONDS
@@ -95,20 +97,19 @@ while [ $((SECONDS - START)) -lt "$TIMEOUT" ]; do
   if ! kill -0 "$LP" 2>/dev/null; then echo "launch 종료됨" >&2; break; fi
 done
 
-# 출발점 복귀: 미션은 끝난 뒤의 주행 결과를 로그에 남기지 않으므로, 마지막 return_home 주행 이후
-# bt_navigator의 결과 줄을 기다린다.
+# 출발점 복귀: 미션은 끝난 뒤의 주행 결과를 로그에 남기지 않으므로, 마지막 return_home 주행을
+# bt_navigator가 시작("Begin navigating ... to (복귀 목표)")한 뒤의 첫 결과 줄을 기다린다. return_home 줄 바로
+# 뒤의 첫 결과는 미션이 취소한 이전 목표의 "Goal canceled"일 수 있다(demo_log_parse.find_return).
 RETURN_RESULT="미측정"
 HOME_LINE=""
+RET=""
 if grep -qE "^state: (done|failed|cancelled)" "$OUT/status.log"; then
   RSTART=$SECONDS
   RETURN_RESULT="시간 초과(${RETURN_TIMEOUT} s)"
   while [ $((SECONDS - RSTART)) -lt "$RETURN_TIMEOUT" ] && kill -0 "$LP" 2>/dev/null; do
     HOME_LINE="$(grep -nE 'nav#[0-9]+ return_home -> ' "$OUT/launch.log" | tail -1)"
-    if [ -n "$HOME_LINE" ]; then
-      R="$(tail -n +"${HOME_LINE%%:*}" "$OUT/launch.log" \
-        | grep -m1 -oE '\[bt_navigator\]: Goal (succeeded|failed|canceled|was aborted)' | sed 's/.*Goal //')"
-      if [ -n "$R" ]; then RETURN_RESULT="$R"; break; fi
-    fi
+    RET="$(python3 "$ROOT/scripts/sim/demo_log_parse.py" --return "$OUT/launch.log")"   # "<결과> <요청 t> <결과 t>"
+    if [ -n "$RET" ]; then RETURN_RESULT="${RET%% *}"; break; fi
     sleep 2
   done
 fi
@@ -127,10 +128,8 @@ fi
   grep -E '\[appearance\]: (registered|find|locate)' "$OUT/launch.log" | sed -E 's/^.*\[([0-9]+)\.[0-9]+\] \[appearance\]: /\1 /' | cut -c1-240
   echo "== 결과: $(grep -E '^state: (done|failed|cancelled)' "$OUT/status.log" | head -1) $(grep -A1 -E '^state: (done|failed|cancelled)' "$OUT/status.log" | grep -m1 reason)"
   if [ -n "$HOME_LINE" ]; then
-    T0="$(sed -nE "${HOME_LINE%%:*}s/^.*\[([0-9]+\.[0-9]+)\] \[delivery_mission\].*/\1/p" "$OUT/launch.log")"
-    T1="$(tail -n +"${HOME_LINE%%:*}" "$OUT/launch.log" \
-      | grep -m1 -E '\[bt_navigator\]: Goal (succeeded|failed|canceled|was aborted)' \
-      | sed -nE 's/^.*\[([0-9]+\.[0-9]+)\] \[bt_navigator\].*/\1/p')"
+    T0="" T1=""
+    [ -n "$RET" ] && read -r _ T0 T1 <<< "$RET"
     GOAL="$(echo "$HOME_LINE" | grep -oE '\(-?[0-9.]+, -?[0-9.]+\)' | tr -d '(),')"
     DUR="$( [ -n "$T0" ] && [ -n "$T1" ] && awk -v a="$T0" -v b="$T1" 'BEGIN{printf "%.1f s", b-a}')"
     ERR="$( [ -n "$HOME_POSE" ] && [ -n "$GOAL" ] && echo "$HOME_POSE $GOAL" \

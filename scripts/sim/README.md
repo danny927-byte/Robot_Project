@@ -45,11 +45,14 @@ python3 scripts/sim/demo_harness.py --parse-only data/runtime/demo/<실행>... -
 | `mppi` | `controller:=mppi` | `done virtual_handover` |
 | `dwb` | `controller:=dwb` | `done virtual_handover` |
 | `coverage_cost` | `search_strategy:=coverage_cost` | `done virtual_handover` |
-| `prep_timeout` | `prep_time_s:=600.0 prep_timeout_s:=30.0` | `failed preparation_timeout` (뒤이어 출발점 복귀) |
-| `late_nav2` | 시작 직전 `inject_nav2.py reset`, 시작 8 s 뒤 `inject_nav2.py direct-up` | `done virtual_handover` (미션 로그에 `settling 3.0 s`) |
-| `late_nav2_nosettle` | `late_nav2`와 같은 주입 + `nav2_settle_s:=0.0`(미션 대기 끔) | `done virtual_handover` (첫 목표가 중단되면 2 s 뒤 주행 재시도) |
+| `prep_timeout` | `prep_time_s:=600.0 prep_timeout_s:=30.0` | `failed preparation_timeout` + 출발점 복귀 성공 |
+| `late_nav2` | 시작 직전 `inject_nav2.py reset`, 시작 8 s 뒤 `inject_nav2.py direct-up` | `done virtual_handover` + Nav2 대기 ≥ 2 s (미션 로그에 `settling 3.0 s`) |
+| `late_nav2_nosettle` | `late_nav2`와 같은 주입 + `nav2_settle_s:=0.0`(미션 대기 끔) | `done virtual_handover` + Nav2 대기 ≥ 2 s (첫 목표가 중단되면 2 s 뒤 주행 재시도) |
 
 - 결과: `results/demo/<타임스탬프>/`(Git 제외)에 `runs.csv`(회차마다 즉시 저장, 서버가 중간에 죽어도 남음), `summary.md`(시나리오별 기대 결과 횟수, 미션·복귀 시간, Nav2 change_state 응답 유실·감시 노드 개입·`nav2_settle_s` 대기 횟수, "Failed to make progress"·"Initial robot pose is not available" 횟수, 외형 점수, 관찰 지점, 기대와 다른 실행 목록), `harness.log`. 각 실행 폴더(`data/runtime/demo/<타임스탬프>/`)에는 `harness.out`이 추가된다.
+- 판정: 주입 명령(`hook.log`의 `== pre-start exit=N`)이 0이 아니면 어떤 시나리오든 기대와 다름으로 센다. Nav2 대기 ≥ 2 s는 주입이 실제로 Nav2를 늦췄는지 확인한다(정상 시작은 약 0.1 s). 다른 시나리오의 복귀 결과는 판정에 넣지 않고 `출발점 복귀 성공` 줄에 따로 센다. `--parse-only`에서는 `--expect-return`, `--min-nav2-wait 2`로 같은 조건을 준다.
+- 종료 코드: 모든 실행이 기대대로면 0, 하나라도 다르거나 실행이 없으면 1, Ctrl-C면 130 (`--parse-only`도 같다).
+- 복귀 결과: 마지막 `return_home` 뒤에 `bt_navigator`가 그 목표로 시작한 줄(`Begin navigating ... to (x, y)`) 다음의 첫 결과를 쓴다. `return_home` 줄 바로 뒤의 첫 결과는 미션이 취소한 이전 목표의 `Goal canceled`일 수 있다. 시작 줄이 없으면 `no_result`.
 - `--extra`는 모든 시나리오 뒤에 붙는 launch 인자, `--warmup`은 launch 뒤 `/delivery/start`까지 대기(기본 45 s)다.
 - 시간은 ROS 로그 시각(실제 시간)이다. 미션 시간은 `scan_prescription`부터 종료 상태까지이며, Nav2 준비 대기가 길었던 실행은 그만큼 길다(`nav2_wait_s` 열).
 - 실패 주입: `run_delivery_demo.sh`는 `PRE_START_HOOK`·`POST_START_HOOK` 환경 변수의 명령을 `/delivery/start` 직전·직후 같은 도메인에서 실행하고 `hook.log`에 남긴다. `inject_nav2.py direct-up`은 감시 노드처럼 주행 노드를 configure→activate로 바로 켜서, 막 켜진 `bt_navigator`가 약 1 s 동안 로봇 위치를 못 찾는 상황(docs/08 2026-11-23)을 만든다.

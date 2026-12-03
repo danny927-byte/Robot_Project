@@ -1,5 +1,6 @@
 """Unit tests for demo_log_parse with synthetic launch logs (line shapes copied from server runs)."""
-from demo_log_parse import check_expectation, parse_run, summarize
+import demo_log_parse
+from demo_log_parse import Expectation, check_expectation, failed_expectations, parse_run, summarize
 
 DID = "DLV-20261122-174923-2ec970"
 
@@ -32,6 +33,7 @@ DONE_LOG = [
     app(189.0, f"find {DID}: match ok best=0.900 margin=nan n=1"),
     m(240.9, f"[{DID}] done virtual_handover"),
     m(240.9, "nav#7 return_home -> home (0.50, 1.50)"),
+    bt(241.0, "Begin navigating from current location (3.10, 7.20) to (0.50, 1.50)"),
     bt(277.7, "Goal succeeded"),
     "[ERROR] [gz-1]: process has died [pid 1, exit code -11, cmd 'gz sim']",
 ]
@@ -62,10 +64,17 @@ def test_done_run(tmp_path):
     assert not check_expectation(rec, "failed")
 
 
-def test_summary_line_takes_precedence_for_return(tmp_path):
+def test_summary_line_adds_return_distance(tmp_path):
     summary = "== 결과: state: done reason: virtual_handover\n== 복귀: succeeded 36.9 s AMCL (0.52, 1.47), 목표까지 0.036 m\n"
     rec = parse_run(write_run(tmp_path, "done2", DONE_LOG, summary))
-    assert (rec.return_result, rec.return_s, rec.return_err_m) == ("succeeded", 36.9, 0.036)
+    assert (rec.return_result, rec.return_s, rec.return_err_m) == ("succeeded", 36.8, 0.036)
+
+
+def test_summary_line_does_not_override_launch_log(tmp_path):
+    # summary.txt written by an older run_delivery_demo.sh took the first result after return_home.
+    summary = "== 복귀: canceled 0.1 s\n"
+    rec = parse_run(write_run(tmp_path, "done3", DONE_LOG, summary))
+    assert (rec.return_result, rec.return_s, rec.return_err_m) == ("succeeded", 36.8, None)
 
 
 def test_late_nav2_failure(tmp_path):
@@ -142,3 +151,67 @@ def test_passerby_distance_and_recoveries_until_terminal(tmp_path):
     assert rec.passerby_paused_s == 1.5
     assert rec.recoveries == "spin"
     assert "행인 최소 거리" in summarize([rec])
+
+
+PREP_TIMEOUT_START = [
+    m(10.0, "[-] scan_prescription "),
+    m(10.2, f"[{DID}] to_pharmacy "),
+    m(10.2, "nav#1 pharmacy -> pharmacy (10.60, 6.90)"),
+    m(10.3, "nav#1 waiting for Nav2 (/bt_navigator/get_state = active)"),
+    m(10.3, "nav#1 Nav2 ready"),
+    bt(10.4, "Begin navigating from current location (0.50, 1.50) to (10.60, 6.90)"),
+    bt(60.0, "Goal succeeded"),
+    m(60.1, f"[{DID}] wait_ready "),
+    m(91.0, f"[{DID}] failed preparation_timeout"),
+    m(91.0, "nav#2 return_home -> home (0.50, 1.50)"),
+]
+PREP = Expectation("failed", "preparation_timeout", require_return=True)
+
+
+def test_cancelled_earlier_goal_is_not_the_return_result(tmp_path):
+    lines = PREP_TIMEOUT_START + [
+        bt(91.1, "Goal canceled"),       # an earlier goal ending after the return_home line
+        bt(91.2, "Begin navigating from current location (10.60, 6.90) to (0.50, 1.50)"),
+        bt(145.5, "Goal succeeded"),
+    ]
+    rec = parse_run(write_run(tmp_path, "prep_ok", lines))
+    assert (rec.return_result, rec.return_s) == ("succeeded", 54.5)
+    assert check_expectation(rec, PREP)
+
+
+def test_prep_timeout_needs_a_successful_return(tmp_path):
+    lines = PREP_TIMEOUT_START + [
+        bt(91.2, "Begin navigating from current location (10.60, 6.90) to (0.50, 1.50)"),
+        bt(95.0, "Goal canceled"),
+    ]
+    rec = parse_run(write_run(tmp_path, "prep_bad", lines))
+    assert rec.return_result == "canceled"
+    assert check_expectation(rec, "failed", "preparation_timeout")   # terminal state alone still matches
+    assert not check_expectation(rec, PREP)
+    assert failed_expectations(rec, PREP) == ["복귀 canceled"]
+    assert "| 기대 결과 `failed` preparation_timeout + 복귀 성공 | 0 / 1 |" in summarize([rec], PREP)
+    norun = parse_run(write_run(tmp_path, "prep_none", PREP_TIMEOUT_START))
+    assert norun.return_result == "no_result" and not check_expectation(norun, PREP)
+
+
+def test_late_nav2_needs_the_injection(tmp_path):
+    late = Expectation("done", "virtual_handover", min_nav2_wait_s=2.0)
+    rec = parse_run(write_run(tmp_path, "not_injected", DONE_LOG))   # Nav2 ready after 0.1 s
+    assert check_expectation(rec, "done", "virtual_handover")
+    assert failed_expectations(rec, late) == ["Nav2 대기 0.1 s (주입 미적용)"]
+    d = write_run(tmp_path, "hook_failed", DONE_LOG)
+    (d / "hook.log").write_text("== pre-start: x reset\nRuntimeError: no response\n== pre-start exit=1\n"
+                                "== post-start: sleep 8 && x direct-up\n== post-start exit=0\n")
+    rec = parse_run(d)
+    assert rec.hook_failed == "pre-start(1)"
+    assert not check_expectation(rec, "done", "virtual_handover")    # a failed hook fails any scenario
+    assert "실패 주입 명령 실패 pre-start(1)" in summarize([rec], late)
+
+
+def test_return_cli(tmp_path, capsys):
+    d = write_run(tmp_path, "cli", DONE_LOG)
+    assert demo_log_parse.main(["--return", str(d / "launch.log")]) == 0
+    assert capsys.readouterr().out.split() == ["succeeded", "240.900", "277.700"]
+    pending = write_run(tmp_path, "pending", DONE_LOG[:-2])
+    demo_log_parse.main(["--return", str(pending / "launch.log")])
+    assert capsys.readouterr().out == ""
