@@ -1502,3 +1502,28 @@ passerby_2 최소 틈은 10회 모두 +22.6 cm 이상(20 cm 미만 0 s). 215426�
 - 원본: `~/Robot_Project/results/contact_poses_wide_20261202/`(`harness_*`, `poses_*`, `contact_summary.txt`, `compare.txt`, `param_check.out`, `charts/`, Git 제외). 그림 3은 passerby_1 최근접 ±20 s라 일부 회차는 복귀 구간을 그린다.
 
 **미확인**: local costmap만 키우거나 MPPI CostCritic 가중치를 바꾸는 방법은 재지 않았다.
+
+## 시연 재식별 기본값 main 이식과 시연 구성 리허설 5회 — 2026-12-03
+
+브랜치 `claude/project-thread-3slutk` adf2348 = main 01cb587 + `claude/project-thread-58ohc1`의 재식별 기본값(유채색 밝기 3구간 `chroma_val_bins: 3`, `min_score` 0.76, `min_common_parts` 2). 시연 구성: `demo_harness.py walk_mppi --runs 5 --extra layout:=hospital_lobby_layout.yaml --extra llm:=true --extra screen:=true`(MPPI, 행인, 장식 인물, LLM 안내, 로봇 화면). 서버 `~/Robot_Project-walkers`, `systemd-inhibit` + 분리 백그라운드.
+
+| 회차 | 결과 | 미션 | obs_1 HOLD 최고 | obs_2 MATCH(+재확인) | 행인 최소(AMCL) / 멈춤 | 회복 | LLM |
+|---|---|---|---|---|---|---|---|
+| 1 | done | 185.6 s | 0.186 | 0.830, 0.835 | 0.73 m / 1.6 s | 0 | 문장 틀 (503, 3.01 s) |
+| 2 | done | 186.6 s | 0.188 | 0.829, 0.836 | 0.71 m / 2.1 s | 0 | 문장 틀 (503, 6.61 s) |
+| 3 | done | 185.4 s | 0.186 | 0.830, 0.834 | 0.88 m / 0 s | 0 | 문장 틀 (503, 5.03 s) |
+| 4 | done | 185.0 s | 0.182 | 0.830, 0.831 | 0.81 m / 0 s | 0 | 문장 틀 (503, 10.71 s) |
+| 5 | done | 185.0 s | 0.188 | 0.828, 0.836 | 0.87 m / 0 s | 0 | 문장 틀 (503, 3.68 s) |
+
+- 5/5 `done virtual_handover`, 미션 185.0–186.6 s, 복귀 5/5(53.0–53.2 s, 0.061–0.161 m), 진행 실패 0, 감시 노드 개입 0.
+- 외형 등록 특징 버전 `hsv-hist/0743ccf4d392`(5회 모두, DB `feature_version`). 이전 main 설정은 `hsv-hist/cb161b103c58`.
+- MATCH 점수는 이전 설정 0.87–0.88에서 0.83대로 낮아졌지만 기준 0.76보다 높다. 방해 인물 HOLD 최고 0.182–0.188.
+- LLM: 02:15–02:40 KST에 Gemini 무료 등급이 5회 모두 HTTP 503. 모두 문장 틀로 대체됐고 배송에는 영향이 없다. 시연 전 API(유료 키 등) 결정이 필요하다.
+- 종료 단계(done 이후)에만 오류: gz sim exit −11 5/5, Python 노드 RCLError("context is not valid") 9건(qr_scanner 3, appearance 2, mission·pharmacy·approach_planner·scenario 각 1). 미션 중 오류 0건.
+- 원본: `~/Robot_Project-walkers/results/demo/20261203-021442/`, 실행 디렉터리 `data/runtime/demo/20261203-021442`, `021953`, `022502`, `023012`, `023522`. 종료 오류 모음은 서버 Remote Control scratchpad `shutdown/shutdown_errors.txt`. 잘못된 커밋으로 시작했다 멈춘 실행(`20261203-021324`)은 제외.
+
+**종료 오류 정리** (같은 브랜치, 리허설 뒤 수정)
+
+- Python 노드 RCLError: launch가 SIGINT로 rclpy 컨텍스트를 먼저 닫은 뒤 `rclpy.spin()`이 한 번 더 돌며 `failed to initialize wait set: the given context is not valid`를 던졌다. `main()`이 KeyboardInterrupt·ExternalShutdownException만 잡아 새어 나갔다. passerby_walker·robot_screen·guidance와 같은 방식으로 나머지 노드(mission, qr_scanner, pharmacy, appearance, approach_planner, scenario_node, nav2_bringup_watchdog, check_depth)에도 "컨텍스트가 이미 닫혔으면 조용히 끝냄"을 넣었다. `test_shutdown_guard.py`가 `rclpy.spin(`을 쓰는 모든 노드에 이 처리가 있는지 검사한다. guidance_node는 LLM 응답 중 종료되면 발행하지 않고 끝낸다(저장 파일은 남음).
+- gz sim exit −11: 직전 로그에 gz 자체 오류가 없고 SIGINT 종료 중에만 난다(5/5, 미션 중 0). 저장소 코드로 고칠 수 있는 부분을 찾지 못했다. 소프트웨어 렌더링(Ogre2)·센서 종료 순서 문제로 추정하며 미확인. 결과 판정에는 영향이 없다.
+- 수정 확인(9aefc20, `walk_mppi --runs 1 --extra layout:=hospital_lobby_layout.yaml --extra screen:=true`, LLM 끔): `done virtual_handover` 184.6 s, launch.log Traceback 0건(리허설 5회는 9건). 'process has died'는 gz sim −11 1줄뿐이고 나머지 23개 프로세스는 "finished cleanly". 원본 `~/Robot_Project-walkers/results/demo/20261203-024320/`.

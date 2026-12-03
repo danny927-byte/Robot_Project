@@ -231,10 +231,17 @@ def _part_feature(
     s = hsv[:, :, 1].astype(np.float32)
     v = hsv[:, :, 2]
 
-    chroma_hist = cv2.calcHist(
-        [h_rot, s], [0, 1], chroma, [config.hue_bins, config.sat_bins],
-        [0.0, 180.0, float(config.chroma_s_min), 256.0],
-    ).flatten()
+    if config.chroma_val_bins == 1:
+        chroma_hist = cv2.calcHist(
+            [h_rot, s], [0, 1], chroma, [config.hue_bins, config.sat_bins],
+            [0.0, 180.0, float(config.chroma_s_min), 256.0],
+        ).flatten()
+    else:  # hue x sat x brightness: separates a dark and a bright shade of the same colour
+        chroma_hist = cv2.calcHist(
+            [h_rot, s, v.astype(np.float32)], [0, 1, 2], chroma,
+            [config.hue_bins, config.sat_bins, config.chroma_val_bins],
+            [0.0, 180.0, float(config.chroma_s_min), 256.0, float(config.chroma_v_min), 256.0],
+        ).flatten()
     achroma_hist = cv2.calcHist([v], [0], achroma, [config.val_bins], [0, 256]).flatten()
     hist = np.concatenate([chroma_hist, achroma_hist]).astype(np.float32)
     hist_sum = float(hist.sum())
