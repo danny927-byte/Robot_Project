@@ -1527,3 +1527,19 @@ passerby_2 최소 틈은 10회 모두 +22.6 cm 이상(20 cm 미만 0 s). 215426�
 - Python 노드 RCLError: launch가 SIGINT로 rclpy 컨텍스트를 먼저 닫은 뒤 `rclpy.spin()`이 한 번 더 돌며 `failed to initialize wait set: the given context is not valid`를 던졌다. `main()`이 KeyboardInterrupt·ExternalShutdownException만 잡아 새어 나갔다. passerby_walker·robot_screen·guidance와 같은 방식으로 나머지 노드(mission, qr_scanner, pharmacy, appearance, approach_planner, scenario_node, nav2_bringup_watchdog, check_depth)에도 "컨텍스트가 이미 닫혔으면 조용히 끝냄"을 넣었다. `test_shutdown_guard.py`가 `rclpy.spin(`을 쓰는 모든 노드에 이 처리가 있는지 검사한다. guidance_node는 LLM 응답 중 종료되면 발행하지 않고 끝낸다(저장 파일은 남음).
 - gz sim exit −11: 직전 로그에 gz 자체 오류가 없고 SIGINT 종료 중에만 난다(5/5, 미션 중 0). 저장소 코드로 고칠 수 있는 부분을 찾지 못했다. 소프트웨어 렌더링(Ogre2)·센서 종료 순서 문제로 추정하며 미확인. 결과 판정에는 영향이 없다.
 - 수정 확인(9aefc20, `walk_mppi --runs 1 --extra layout:=hospital_lobby_layout.yaml --extra screen:=true`, LLM 끔): `done virtual_handover` 184.6 s, launch.log Traceback 0건(리허설 5회는 9건). 'process has died'는 gz sim −11 1줄뿐이고 나머지 23개 프로세스는 "finished cleanly". 원본 `~/Robot_Project-walkers/results/demo/20261203-024320/`.
+
+## 하네스 판정 보강 (Codex 리뷰 대조) — 2026-12-03
+
+main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인했고 모두 맞았다. 브랜치 `claude/project-thread-xm2dj2`에서 고쳤다.
+
+- `prep_timeout`: 기대 판정이 종료 상태(`failed preparation_timeout`)만 봤다. 이제 출발점 복귀 성공도 요구한다.
+- `late_nav2`·`late_nav2_nosettle`: `run_delivery_demo.sh`가 주입 명령의 종료 코드를 버렸다. 이제 `hook.log`에 `== pre-start exit=N`을 남기고, 0이 아니면 어떤 시나리오든 실패로 센다. 주입이 효과가 없었던 실행(Nav2 대기 약 0.1 s)도 실패로 세도록 Nav2 대기 ≥ 2 s를 요구한다.
+- 복귀 결과: 셸과 파서가 `return_home` 줄 뒤의 첫 `bt_navigator` 결과를 썼다. 취소된 이전 목표의 `Goal canceled`가 먼저 오면 복귀 실패로 기록됐다. 이제 복귀 목표로 시작한 `Begin navigating ... to (x, y)` 줄 뒤의 첫 결과를 쓴다(`demo_log_parse.find_return`, 셸은 `demo_log_parse.py --return`을 호출).
+- 종료 코드: `--parse-only`와 반복 실행이 결과와 관계없이 0을 반환했다. 이제 기대와 다른 실행이 있거나 실행이 없으면 1이다.
+- 검증: 클라우드 컨테이너(ROS 없음) `pytest scripts/sim` 18 passed(새 합성 로그 테스트: 취소 뒤 복귀 성공, 복귀 취소된 prep_timeout, 주입 실패·미적용, 종료 코드).
+- 이전 결과에 대한 영향: `done` 실행은 복귀 직전 목표(전달 접근)가 이미 성공으로 끝나 취소 결과가 끼지 않으므로 복귀 집계가 바뀌지 않는다. 2026-11-30 하네스 기록의 `prep_timeout`·`late_nav2` 1회씩은 복귀 성공과 주입 성공을 따로 확인해 적었다. 서버 원본 로그를 새 파서로 다시 읽지는 않았다.
+- 서버 확인(b935ebb, 작업 폴더 `~/Robot_Project-pr60`, colcon build 6개 패키지 오류 0): apt OpenCV 4.6.0에서 delivery_mission 54 passed(QR 5개 포함), 나머지 패키지와 `scripts/sim` 123 passed·2 skipped. 하네스 3회 모두 종료 코드 0, 기대 결과 1/1.
+  - `walk_mppi`(로비, `llm:=true screen:=true`): `done virtual_handover`, 복귀 succeeded 53.0 s(0.099 m). Gemini 503 → 문장 틀, `guidance shown ... source=template`. `results/demo/20261203-234143`.
+  - `prep_timeout`: `failed preparation_timeout` + 복귀 succeeded 54.6 s(0.091 m). 이 실행은 planner_server change_state 응답 유실로 감시 노드가 1회 개입해 Nav2 대기 19.0 s. `--parse-only ... --expect-return` 종료 코드 0, `--expect done` 1. `results/demo/20261203-234714`.
+  - `late_nav2`: 주입 reset·direct-up 모두 exit=0, Nav2 대기 16.0 s, `done` + 복귀 succeeded 36.8 s(0.094 m). `results/demo/20261203-235121`.
+  - 세 실행 모두 `return_home -> home (x, y)`와 `Begin navigating ... to (x, y)` 좌표 표기가 같아 복귀 결과가 `no_result` 없이 읽혔다.

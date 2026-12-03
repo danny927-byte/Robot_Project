@@ -11,7 +11,7 @@ import math
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 TERMINAL = ("done", "failed", "cancelled")
 
@@ -21,6 +21,10 @@ _NAV_WAIT = re.compile(_STAMP + r" \[delivery_mission\]: nav#\d+ waiting for Nav
 _NAV_READY = re.compile(_STAMP + r" \[delivery_mission\]: nav#\d+ Nav2 ready(, settling ([0-9.]+) s)?")
 _RETURN_HOME = re.compile(_STAMP + r" \[delivery_mission\]: nav#\d+ return_home -> \S+ \((-?[0-9.]+), (-?[0-9.]+)\)")
 _BT_RESULT = re.compile(_STAMP + r" \[bt_navigator\]: Goal (succeeded|failed|canceled|was aborted)")
+# bt_navigator logs this when it starts a goal; its target tells the return goal from an earlier,
+# cancelled one whose "Goal canceled" can come after the return_home line.
+_BT_BEGIN = re.compile(r"\[bt_navigator\]: Begin navigating from current location .* to \((-?[0-9.]+), (-?[0-9.]+)\)")
+_HOOK_EXIT = re.compile(r"^== (pre-start|post-start) exit=(\d+)")
 _FIND = re.compile(r"\[appearance\]: find \S+: (\w+) \S+ best=([0-9.]+|nan)")
 _WATCHDOG = re.compile(r"\[nav2_bringup_watchdog\]: (\w+): .*driving the nodes directly")
 _WATCHDOG_ANY = re.compile(r"\[nav2_bringup_watchdog\]: (\w+): \w+ (unconfigured|inactive) -> transition")
@@ -54,6 +58,7 @@ class RunRecord:
     passerby_min_m: Optional[float] = None   # closest walker centre to base_link before the terminal state
     passerby_paused_s: Optional[float] = None  # walkers' total pause (robot right in front of them)
     recoveries: str = ""            # Nav2 behaviors run before the terminal state, e.g. "spin backup"
+    hook_failed: str = ""           # fault-injection hooks that exited non-zero, e.g. "pre-start(1)"
     launch_died: str = ""           # processes that died with a non-zero code before cleanup
     notes: List[str] = field(default_factory=list)
 
@@ -83,6 +88,7 @@ def parse_run(run_dir: Path) -> RunRecord:
         rec.notes.append("no launch.log")
         return rec
     lines = log_path.read_text(errors="ignore").splitlines()
+    _parse_hooks(run_dir, rec)
 
     t_first = None
     t_wait = t_ready = None
@@ -90,8 +96,7 @@ def parse_run(run_dir: Path) -> RunRecord:
     lost, groups, died = [], [], []
     matches: List[str] = []
     recov: List[str] = []
-    home_line = None
-    for i, line in enumerate(lines):
+    for line in lines:
         m = _MISSION_STATE.search(line)
         if m:
             t, did, state, rest = float(m.group(1)), m.group(2), m.group(3), m.group(4) or ""
@@ -117,10 +122,6 @@ def parse_run(run_dir: Path) -> RunRecord:
             t_ready = float(m.group(1))
             if m.group(3):
                 rec.nav2_settle_s = float(m.group(3))
-            continue
-        m = _RETURN_HOME.search(line)
-        if m:
-            home_line = i
             continue
         m = _FIND.search(line)
         if m:
@@ -166,41 +167,98 @@ def parse_run(run_dir: Path) -> RunRecord:
     rec.launch_died = " ".join(died)
     rec.recoveries = " ".join(recov)
 
-    _parse_return(run_dir, lines, home_line, rec)
+    _parse_return(run_dir, lines, rec)
     if rec.state == "unknown":
         rec.notes.append("no terminal state in launch.log")
     return rec
 
 
-def _parse_return(run_dir: Path, lines: List[str], home_line: Optional[int], rec: RunRecord) -> None:
+def _parse_hooks(run_dir: Path, rec: RunRecord) -> None:
+    hook_log = run_dir / "hook.log"
+    if not hook_log.exists():
+        return
+    failed = [f"{m.group(1)}({m.group(2)})" for m in
+              (_HOOK_EXIT.match(line) for line in hook_log.read_text(errors="ignore").splitlines())
+              if m and m.group(2) != "0"]
+    rec.hook_failed = " ".join(failed)
+
+
+def find_return(lines: List[str]) -> Optional[Tuple[str, float, Optional[float]]]:
+    """Result of the last return_home goal: (result, t_request, t_result), or None without return_home.
+
+    The result is the first bt_navigator result after bt_navigator began a goal to the return_home
+    target. A result before that "Begin navigating" line belongs to an earlier goal (e.g. the one
+    the mission cancelled), so it is not the return result. Without that line: ("no_result", t0, None).
+    """
+    home = None
+    for i, line in enumerate(lines):
+        m = _RETURN_HOME.search(line)
+        if m:
+            home = (i, float(m.group(1)), m.group(2), m.group(3))
+    if home is None:
+        return None
+    i0, t0, gx, gy = home
+    began = False
+    for line in lines[i0 + 1:]:
+        b = _BT_BEGIN.search(line)
+        if b and (b.group(1), b.group(2)) == (gx, gy):
+            began = True
+            continue
+        m = _BT_RESULT.search(line)
+        if m and began:
+            return m.group(2).replace("was aborted", "aborted"), t0, float(m.group(1))
+    return "no_result", t0, None
+
+
+def _parse_return(run_dir: Path, lines: List[str], rec: RunRecord) -> None:
+    """Return result from launch.log (goal-matched); summary.txt adds the AMCL distance to home."""
+    found = find_return(lines)
+    if found is None:
+        return
+    rec.return_result, t0, t1 = found
+    rec.return_s = round(t1 - t0, 1) if t1 is not None else None
     summary = run_dir / "summary.txt"
-    if summary.exists():
+    if rec.return_result == "succeeded" and summary.exists():
         for line in summary.read_text(errors="ignore").splitlines():
             m = _RETURN_SUMMARY.match(line)
-            if m:
-                rec.return_result = m.group(1)
-                rec.return_s = _f(m.group(2)) if m.group(2) else None
-                rec.return_err_m = _f(m.group(3)) if m.group(3) else None
-                if rec.return_result != "succeeded" or rec.return_s is not None:
-                    return
-    if home_line is None:
-        return
-    t0 = float(_RETURN_HOME.search(lines[home_line]).group(1))
-    for line in lines[home_line + 1:]:
-        m = _BT_RESULT.search(line)
-        if m:
-            rec.return_result = m.group(2).replace("was aborted", "aborted")
-            rec.return_s = round(float(m.group(1)) - t0, 1)
-            return
-    if not rec.return_result:
-        rec.return_result = "no_result"
+            if m and m.group(1) == "succeeded" and m.group(3):
+                rec.return_err_m = _f(m.group(3))
 
 
-def check_expectation(rec: RunRecord, state: str, reason_regex: str = "") -> bool:
-    """True when the run ended in the expected terminal state (and reason, if given)."""
-    if rec.state != state:
-        return False
-    return not reason_regex or re.search(reason_regex, rec.reason) is not None
+@dataclass(frozen=True)
+class Expectation:
+    state: str = "done"
+    reason: str = ""                    # regex for the terminal reason, "" = any
+    require_return: bool = False        # the return_home goal must have succeeded
+    min_nav2_wait_s: Optional[float] = None  # injected late Nav2: the mission must have waited this long
+
+    def label(self) -> str:
+        parts = [f"`{self.state}`" + (f" {self.reason}" if self.reason else "")]
+        if self.require_return:
+            parts.append("복귀 성공")
+        if self.min_nav2_wait_s is not None:
+            parts.append(f"Nav2 대기 ≥ {self.min_nav2_wait_s:g} s")
+        return " + ".join(parts)
+
+
+def failed_expectations(rec: RunRecord, exp: Expectation) -> List[str]:
+    """Why ``rec`` misses ``exp`` (empty list = as expected)."""
+    why = []
+    if rec.state != exp.state or (exp.reason and re.search(exp.reason, rec.reason) is None):
+        why.append(f"결과 {rec.state} {rec.reason}".strip())
+    if rec.hook_failed:
+        why.append(f"실패 주입 명령 실패 {rec.hook_failed}")
+    if exp.require_return and rec.return_result != "succeeded":
+        why.append(f"복귀 {rec.return_result or '없음'}")
+    if exp.min_nav2_wait_s is not None and (rec.nav2_wait_s is None or rec.nav2_wait_s < exp.min_nav2_wait_s):
+        why.append(f"Nav2 대기 {rec.nav2_wait_s} s (주입 미적용)")
+    return why
+
+
+def check_expectation(rec: RunRecord, state, reason_regex: str = "") -> bool:
+    """True when the run met the expectation (an Expectation, or a terminal state and reason regex)."""
+    exp = state if isinstance(state, Expectation) else Expectation(state, reason_regex)
+    return not failed_expectations(rec, exp)
 
 
 def _stats(values: List[float]) -> str:
@@ -211,13 +269,14 @@ def _stats(values: List[float]) -> str:
     return f"{min(values):.1f}–{max(values):.1f} (중앙 {mid:.1f})"
 
 
-def summarize(records: List[RunRecord], expected_state: str = "done", expected_reason: str = "") -> str:
+def summarize(records: List[RunRecord], expected_state="done", expected_reason: str = "") -> str:
     """Markdown summary: outcome counts, times of passing runs, start-up incidents, failures."""
+    exp = expected_state if isinstance(expected_state, Expectation) else Expectation(expected_state, expected_reason)
     n = len(records)
-    passed = [r for r in records if check_expectation(r, expected_state, expected_reason)]
-    out = [f"| 항목 | 값 |", "|---|---|",
+    passed = [r for r in records if check_expectation(r, exp)]
+    out = ["| 항목 | 값 |", "|---|---|",
            f"| 실행 | {n}회 |",
-           f"| 기대 결과 `{expected_state}`{(' ' + expected_reason) if expected_reason else ''} | {len(passed)} / {n} |"]
+           f"| 기대 결과 {exp.label()} | {len(passed)} / {n} |"]
     states = {}
     for r in records:
         key = f"{r.state} {r.reason}".strip()
@@ -261,6 +320,7 @@ def summarize(records: List[RunRecord], expected_state: str = "done", expected_r
         out.append("기대와 다른 실행:")
         for r in bad:
             extra = ", ".join(x for x in (
+                ", ".join(w for w in failed_expectations(r, exp) if not w.startswith("결과 ")),
                 f"응답 유실 {r.change_state_lost}" if r.change_state_lost else "",
                 f"감시 노드 {r.watchdog_groups}" if r.watchdog_groups else "",
                 f"pose 미준비 {r.pose_not_available}회" if r.pose_not_available else "",
@@ -268,3 +328,20 @@ def summarize(records: List[RunRecord], expected_state: str = "done", expected_r
                 "; ".join(r.notes)) if x)
             out.append(f"- `{Path(r.run_dir).name}`: `{r.state} {r.reason}`" + (f" ({extra})" if extra else ""))
     return "\n".join(out)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """``--return LAUNCH_LOG``: print "<result> <t_request> <t_result>" of the return_home goal (for
+    run_delivery_demo.sh); prints nothing while there is no return_home line or no result yet."""
+    import argparse
+    p = argparse.ArgumentParser(description=main.__doc__)
+    p.add_argument("--return", dest="return_log", type=Path, required=True)
+    a = p.parse_args(argv)
+    found = find_return(a.return_log.read_text(errors="ignore").splitlines()) if a.return_log.exists() else None
+    if found is not None and found[2] is not None:
+        print(f"{found[0]} {found[1]:.3f} {found[2]:.3f}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
