@@ -63,9 +63,4 @@ Mac에서는 코드를 편집하고 Git을 관리하며, ROS 2·Gazebo 빌드와
 | `docs/` | 설계, 구현 순서, 서버 실측 기록 |
 | `assets/` | 외부 자산 출처 기록 |
 
-## 남은 일
-
-1. 제어 연산 시간(MPPI·RPP 주기당 계산 시간)은 아직 측정하지 않았습니다.
-2. 행인 회피 개선과 병원 내부 소형 모델(LoRA)은 위 "향후 과제"에 정리했습니다.
-
 [아키텍처](docs/architecture.md) · [개발 로드맵](docs/04-roadmap.md) · [프로젝트 계획서](docs/06-project-proposal.md) · [Claude Code 인계서](docs/07-claude-code-handoff.md) · [구현 기록](docs/08-implementation-log.md)
