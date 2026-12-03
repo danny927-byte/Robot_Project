@@ -198,7 +198,7 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(kinds(m.start()), ["ScanPrescription"])
         self.assertEqual(kinds(m.on_prescription("D1")), ["RegisterAppearance"])
         cmds = m.on_appearance(True)
-        self.assertEqual(kinds(cmds), ["RequestPreparation", "Navigate"])
+        self.assertEqual(kinds(cmds), ["Navigate", "RequestPreparation"])
         self.assertEqual(nav(cmds).place, "pharmacy")
         self.assertEqual(kinds(m.on_nav_result(nav(cmds).tag, True)), ["CheckPreparation"])
         self.assertEqual(kinds(m.on_preparation_status("preparing", 0)), ["CheckPreparation"])
@@ -208,6 +208,23 @@ class MissionTests(unittest.TestCase):
         cmds = m.on_nav_result(nav(cmds).tag, True)
         self.assertEqual((m.state, nav(cmds).place), (M.SEARCH_MOVE, "o1"))
         return cmds
+
+    def test_unreachable_pharmacy_leaves_return_home_as_last_goal(self):
+        # Like MissionNode._run: commands run in order, and a missing service answers synchronously.
+        m = self.m
+        m.start()
+        m.on_prescription("D1")
+        sent = []
+
+        def run(cmds):
+            for c in cmds:
+                if isinstance(c, M.Navigate):
+                    sent.append(c.place)
+                elif isinstance(c, M.RequestPreparation):
+                    run(m.on_preparation_accepted(False, "service_unavailable:/pharmacy/request_preparation"))
+        run(m.on_appearance(True))
+        self.assertEqual(m.state, M.FAILED)
+        self.assertEqual(sent, ["pharmacy", "home"])
 
     def test_happy_path(self):
         m = self.m

@@ -314,7 +314,10 @@ class DeliveryMission:
                 return self._fail(f"appearance_registration_failed:{reason}")
             return [RegisterAppearance(self.delivery_id)]  # type: ignore[arg-type]
         cmds = self._go(TO_PHARMACY)
-        cmds += [RequestPreparation(self.delivery_id), self._nav("pharmacy", purpose="pharmacy")]  # type: ignore[arg-type]
+        # Navigate first: the node runs commands in order and an unreachable pharmacy service answers
+        # RequestPreparation at once with a refusal (fail -> return_home). Sent after that, the pharmacy
+        # goal would replace return_home and the failed robot would still drive to the pharmacy.
+        cmds += [self._nav("pharmacy", purpose="pharmacy"), RequestPreparation(self.delivery_id)]  # type: ignore[arg-type]
         return cmds
 
     def on_preparation_accepted(self, accepted: bool, reason: str = "") -> List[Any]:
