@@ -18,15 +18,13 @@
 | 복약 안내 | 인계 때 Gemini가 모의 처방전·진단서를 문장으로 풀고, 용량·횟수·기간이 약사 확인 값과 다르거나 API가 실패하면 문장 틀로 대체 |
 | 로봇 화면 | QR 확인, 이동, 인계 단계마다 바뀌는 화면(`screen:=true`) |
 
-**연구 결과 1: 행인이 있는 복도에서 RPP vs MPPI.** 행인이 로봇과 같은 지점에서 마주치도록 출발 시점을 고정하고 각 5회씩 돌렸습니다. 정면으로 마주 오는 행인에게는 MPPI가 덜 가까이 갔습니다(최소 틈 비교, Mann-Whitney p = 0.016). 하지만 두 제어기 모두 겹침이 있었고(RPP 5/5, MPPI 3/5), 가로지르는 행인을 더한 4명 장면에서는 차이가 사라졌습니다(MPPI 한 회차는 22 s 겹침). 여유 거리(inflation)를 0.9 m로 넓혀도 겹침은 줄지 않고 경로만 10 m 넘게 길어졌습니다. 서 있는 사람과의 틈은 +1–5 cm에서 +33–37 cm로 늘었습니다. 2D 라이다가 다리만 보고 사람의 움직임을 예측하지 않는 것이 한계로 보입니다.
+**연구 결과: 행인이 있는 복도에서 RPP vs MPPI.** 행인이 로봇과 같은 지점에서 마주치도록 출발 시점을 고정하고 각 5회씩 돌렸습니다. 정면으로 마주 오는 행인에게는 MPPI가 덜 가까이 갔습니다(최소 틈 비교, Mann-Whitney p = 0.016). 하지만 두 제어기 모두 겹침이 있었고(RPP 5/5, MPPI 3/5), 가로지르는 행인을 더한 4명 장면에서는 차이가 사라졌습니다(MPPI 한 회차는 22 s 겹침). 여유 거리(inflation)를 0.9 m로 넓혀도 겹침은 줄지 않고 경로만 10 m 넘게 길어졌습니다. 서 있는 사람과의 틈은 +1–5 cm에서 +33–37 cm로 늘었습니다. 2D 라이다가 다리만 보고 사람의 움직임을 예측하지 않는 것이 한계로 보입니다.
 
 ![정면 행인과의 최소 틈](docs/figures/walkers_rpp_mppi_gap.png)
 
 ![행인 20 cm 안에 머문 시간](docs/figures/walkers_rpp_mppi_near.png)
 
 그림은 `python3 scripts/sim/plot_controller_summary.py docs/figures`로 [구현 기록](docs/08-implementation-log.md)의 회차별 표에서 그렸습니다.
-
-**연구 결과 2: 재식별에 VLM이 필요한가.** 같은 Gazebo 프레임에서 SmolVLM2-2.2B는 시험 128장 기준 정답 MATCH 16/40, 오인계 33으로, 유채색 밝기 3구간 HSV(20/40, 오인계 7)보다 정답이 적고 오인계가 많았습니다. 호출당 약 10 s(p50)가 걸려 시연 판정에서 뺐습니다. 새 방해 인물과 시점으로 만든 별도 확인 장면에서 HSV 3구간은 44/51, 오인계 0이었습니다(기록: [재식별 비교](https://github.com/danny927-byte/Robot_Project/blob/claude/project-thread-58ohc1/docs/08-implementation-log.md), `claude/project-thread-58ohc1` 브랜치, main 미병합).
 
 **향후 과제.**
 - 사람 움직임을 예측하는 제어: SFM-NMPC(Social Force + 비선형 MPC, IROS 2026, ROS 2 Humble용 Nav2 플러그인), 사람 궤적 예측을 MPPI 비용에 넣는 방법
@@ -41,7 +39,7 @@
 | 의복 특징 비교 | 합성 데이터에서 상의 단독과 상·하의를 비교했고, Gazebo에서 외형 등록과 대기실 재매칭을 확인했습니다. |
 | 카메라 시험 | Linux 서버에서 RGB-D 렌더링과 토픽 주기를 측정했고, Gazebo 영상에서 CPU 사람 검출을 확인했습니다. |
 | 전체 배송 | 처방 QR → 가상 약국 → 봉투 대조 → 대기실 재매칭 → 접근 → 가상 인계 → 출발점 복귀가 서버에서 동작합니다. 작은 월드 RPP 10회 중 9회 성공(실패 1회는 늦게 켜진 Nav2에 바로 보낸 목표가 거부된 것으로, 이후 수정). 로비형 월드에서는 재확인 `no_position` 수정 뒤 16회(RPP 8, MPPI 8) 모두 출발점 복귀까지 성공했습니다. 봉투 불일치·대상 미발견·조제 시간 초과·진행 중 취소 뒤 복귀 실패 경로도 시연했습니다. |
-| 행인 장면 제어기 비교 | 로비에 걷는 행인과 장식 인물을 넣고(`walkers:=true decor:=true`) 출발 시점을 고정(`walkers_start:=to_waiting_room`)해 RPP·MPPI 각 5회씩 비교했습니다. 행인 2명·4명, 여유 거리 확대(`nav2_extra:=nav2_wide_inflation.yaml`) 모두 배송은 5/5 성공했고, 결과는 위 "연구 결과 1"과 [구현 기록](docs/08-implementation-log.md)에 있습니다. |
+| 행인 장면 제어기 비교 | 로비에 걷는 행인과 장식 인물을 넣고(`walkers:=true decor:=true`) 출발 시점을 고정(`walkers_start:=to_waiting_room`)해 RPP·MPPI 각 5회씩 비교했습니다. 행인 2명·4명, 여유 거리 확대(`nav2_extra:=nav2_wide_inflation.yaml`) 모두 배송은 5/5 성공했고, 결과는 위 "연구 결과"와 [구현 기록](docs/08-implementation-log.md)에 있습니다. |
 | 복약 안내·로봇 화면 | 인계 때 모의 처방전·진단서를 LLM API(Gemini)로 읽어 복약 안내를 만들고, 약사 확인 값과 숫자가 다르면 문장 틀로 대신합니다(`llm:=true`, 기본은 문장 틀). 로봇 화면은 `screen:=true` 뒤 http://localhost:8090. |
 | Nav2 제어기 비교 | RPP와 MPPI를 5바퀴씩 측정했습니다. 둘 다 15/15 도착, 바퀴당 108.2 s / 109.7 s이고 MPPI가 목표에 더 정확히 멈춥니다(위치 오차 약 0.05 m vs 0.10–0.14 m). MPPI가 목표 앞에서 멈추던 문제는 설정으로 고쳤습니다. DWB는 비교에서 제외했습니다. [실험 실행 순서](scripts/sim/README.md) |
 
@@ -82,6 +80,6 @@ Mac에서는 코드를 편집하고 Git을 관리하며, ROS 2·Gazebo 빌드와
 
 1. 재확인 `no_position` 수정(같은 프레임 RGB·깊이 짝, TF 수신 스레드)과 주행 목표 수락 시간 100 ms가 실패를 줄이는지 반복 실행으로 확인합니다. 수정 뒤 6회에서는 0건이지만 횟수가 적습니다([구현 기록](docs/08-implementation-log.md) 2026-11-27~28).
 2. MPPI 전체 배송을 반복하고 제어 연산 시간을 측정합니다.
-3. 교수님 피드백 반영: VLM·SAM 2는 오프라인 비교 결과로 정리(이 장면에서는 HSV 밝기 3구간으로 충분), 연구 중심은 행인 장면의 RPP vs MPPI 비교. 복약 안내 LLM과 로봇 화면은 구현했고 서버 확인 중입니다. 병원 내부 소형 모델(LoRA)로 바꾸는 것은 향후 계획입니다.
+3. 교수님 피드백 반영: 연구 중심은 행인 장면의 RPP vs MPPI 비교. 복약 안내 LLM과 로봇 화면은 구현했고 서버 확인 중입니다. 병원 내부 소형 모델(LoRA)로 바꾸는 것은 향후 계획입니다.
 
 [아키텍처](docs/architecture.md) · [개발 로드맵](docs/04-roadmap.md) · [프로젝트 계획서](docs/06-project-proposal.md) · [Claude Code 인계서](docs/07-claude-code-handoff.md) · [구현 기록](docs/08-implementation-log.md)
