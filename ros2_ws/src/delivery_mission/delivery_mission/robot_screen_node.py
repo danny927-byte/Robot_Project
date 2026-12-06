@@ -221,7 +221,7 @@ class Screen(Node):
         notice = ""
         if state == "idle" and s.get("reason") == "reset":
             label = ("다음 분, 어서 오세요", "처방전의 QR 코드를 화면 아래 카메라에 보여 주세요")
-            notice = "이전 환자분의 정보는 안전하게 삭제했어요"
+            notice = ""   # 화면은 맞이 문구만 (삭제는 로그·DB appearance_purged로 남는다)
         elif state == "register_appearance" and s.get("reason") == "step_back":
             label = ("{n}, 반가워요", "한 걸음 뒤로 물러나 주세요. 옷차림을 기억할게요")
         title, sub = (t.replace("{n}", who) for t in label)
