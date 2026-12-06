@@ -1569,6 +1569,8 @@ main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인�
 - LLM: Gemini 3 Flash 5/5 `source=llm`(지연 4.5–13.1 s), `guidance shown ... source=llm` 5/5.
 - 로봇 화면: `localhost:8090/state.json`을 2초마다 기록(`results/tb4/screen_poll_20261207.jsonl`, 01:02 이후 3회와 아래 예외 시나리오 3회). 배송 실행마다 대기 중 → 약국으로 이동 → 대기실로 이동 → 환자 찾는 중 → 환자에게 이동 → 약 전달(안내 llm) → 전달 완료 순서로 바뀌었다. 약 전달 화면은 약 10 s(`handover_wait_s`) 유지.
 - 종료: 5회 모두 Traceback 0, 'process has died'는 gz sim −11 1줄뿐(이전과 같은 종료 단계 문제).
+- 로그 하나씩 확인: 약 봉투 대조 `virtual_pharmacy: bag check <id>: ok` 5/5. `locate` 위치 (5.35–5.47, 10.76–10.85)로 모두 환자 A 좌석 (5.5, 11.0) 근처(방해 인물은 1.5·3.5 m 좌석). 등록 때 `body_check_unavailable` 0회. DB `deliveries` 상태 `done`, 특징 버전 `hsv-hist/0743ccf4d392`(12/3 `delivery_bot` 리허설과 같음), 이벤트 순서 registered → … → handover → done 5회 같음. 안내 문장(`data/runtime/guidance/<id>.json`)의 약 이름·용량·횟수·시점·기간이 `data/examples/records/MOCK-RX-001.json`(모의항생제A 500mg, 1캡슐, 1일 3회, 식후 30분, 5일)과 맞고 `rejected_text` 없음.
+- [ERROR] 줄: 5회 모두 gz sim −11 1줄. [WARN] 줄: controller_server 시작 시 설정 안내 3줄(verbose 없음, goal/progress checker 기본값)과 1회의 'Control loop missed its desired rate' 1줄뿐.
 
 **예외 시나리오** (같은 extra, robot 인자 없음)
 
@@ -1582,7 +1584,7 @@ main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인�
 
 - prep_timeout 화면 기록: 약국으로 이동 → 조제 대기 → 전달 실패. 복귀 85.3 s는 로비 약국(9.0, 18.8)에서 출발점까지라 길다(가는 길 82 s와 비슷). 12/3 `delivery_bot` 54.6 s는 소형 월드였다.
 - late_nav2 첫 회: 기동 중 amcl·planner_server의 change_state 응답이 유실돼 lifecycle_manager_navigation이 응답하지 않았고, 주입 `reset`이 30 s 시간 초과(exit 1)로 실패했다. 감시 노드가 Nav2를 켜서 배송은 끝났지만 주입이 적용되지 않아 하네스가 기대와 다름으로 셌다. 같은 시나리오를 2회 다시 돌려 2/2 통과. 이번 TB4 11회 중 응답 유실은 2회(이 실행과 아래 무효 실행)다.
-- 예외 시나리오 4회 모두 안내 `source=llm`, Traceback 0.
+- 예외 시나리오 4회 모두 안내 `source=llm`, Traceback 0. [ERROR] 줄: late_nav2_nosettle의 'Initial robot pose is not available'과 좌표 변환 외삽 1줄(이 시나리오가 일부러 만드는 상황, 주행 재시도로 완료), late_nav2 첫 회의 'Unable to start transition'(이미 켜진 노드에 주입한 direct-up), 나머지는 gz sim −11뿐. 약 봉투 대조는 배송 4회 모두 ok, prep_timeout은 조제 전에 끝나 봉투 단계 없음.
 
 **무효로 뺀 실행**
 
