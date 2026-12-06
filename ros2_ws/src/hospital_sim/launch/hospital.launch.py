@@ -71,6 +71,20 @@ def generate_launch_description():
     ])
 
 
+GUI_FOLLOW = r"""
+for _ in $(seq 1 60); do
+  if gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --timeout 2000 \
+       --req "data: \"$1\"" 2>/dev/null | grep -q true; then
+    gz service -s /gui/follow/offset --reqtype gz.msgs.Vector3d --reptype gz.msgs.Boolean --timeout 2000 \
+       --req "x: -3.0, y: 0.0, z: 2.5" > /dev/null 2>&1
+    echo "gui_follow: following $1"; exit 0
+  fi
+  sleep 2
+done
+echo "gui_follow: /gui/follow not available"
+"""
+
+
 def _launch_setup(context):
     share = get_package_share_directory("hospital_sim")
     layout_file = layout_path(LaunchConfiguration("layout").perform(context))
@@ -108,6 +122,9 @@ def _launch_setup(context):
              arguments=["-world", layout["world_name"], "-name", robot["model"],
                         "-file", os.path.join(share, "models", robot["model"], "model.sdf"),
                         "-x", str(sx), "-y", str(sy), "-z", "0.01", "-Y", str(syaw)]),
+        # GUI only: the Gazebo view follows the robot (CameraTracking /gui/follow), behind and above it.
+        ExecuteProcess(cmd=["bash", "-c", GUI_FOLLOW, "_", robot["model"]], output="screen",
+                       condition=UnlessCondition(headless)),
         Node(package="ros_gz_bridge", executable="parameter_bridge", name="hospital_bridge", output="screen",
              parameters=[{"config_file": os.path.join(share, "config", robot["bridge"]), **sim_time}]),
 
