@@ -1543,3 +1543,54 @@ main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인�
   - `prep_timeout`: `failed preparation_timeout` + 복귀 succeeded 54.6 s(0.091 m). 이 실행은 planner_server change_state 응답 유실로 감시 노드가 1회 개입해 Nav2 대기 19.0 s. `--parse-only ... --expect-return` 종료 코드 0, `--expect done` 1. `results/demo/20261203-234714`.
   - `late_nav2`: 주입 reset·direct-up 모두 exit=0, Nav2 대기 16.0 s, `done` + 복귀 succeeded 36.8 s(0.094 m). `results/demo/20261203-235121`.
   - 세 실행 모두 `return_home -> home (x, y)`와 `Begin navigating ... to (x, y)` 좌표 표기가 같아 복귀 결과가 `no_result` 없이 읽혔다.
+
+## 기본 로봇 TurtleBot 4 전환과 TB4 시연 구성 검증 — 2026-12-06~07
+
+사용자 결정으로 로봇을 TurtleBot 4로 고정했다. 이전 리허설 5회(2026-12-03)와 하네스 판정 보강 확인은 모두 `delivery_bot`이었으므로 같은 항목을 TB4로 다시 확인했다. 브랜치 `claude/project-thread-0b8ld8`(main 3ef851a + 1ce3847), 서버 `~/Robot_Project-pr60`, `colcon build --symlink-install`, `systemd-inhibit` + 분리 백그라운드, 한 번에 1회.
+
+**바꾼 것 (1ce3847)**: `hospital.launch.py`·`nav2.launch.py`·`delivery_demo.launch.py`의 `robot` 기본값을 `turtlebot4`로(choices 순서도 turtlebot4 먼저), `robots.yaml`에서 turtlebot4를 맨 앞에, `test_robots.py`의 기본 로봇 확인, README·`hospital_sim/README.md`·주석 예시. `delivery_bot`은 `robot:=delivery_bot`으로 남는다. 서버에서 `ros2 launch ... --show-args` 세 파일 모두 `(default: 'turtlebot4')`.
+
+**빌드·테스트**: colcon build 6개 패키지 오류 0. pytest delivery_mission 54, hospital_sim 57 passed·2 skipped, patient_perception 30, target_navigation 18, `scripts/sim` 18 passed(이전과 같은 177개).
+
+**TB4 확인 근거**: 아래 모든 실행의 `launch.log`에 `/model/turtlebot4/tf` 브리지 줄이 1개, `delivery_bot` 줄 0개. 23:51·23:57 두 회는 `robot:=turtlebot4`를 붙였고, 01:02 이후 8회는 `robot:=` 없이 바뀐 기본값으로 떴다(`env.txt`의 args).
+
+**시연 구성** `walk_mppi`(MPPI, 행인, 장식 인물) + `layout:=hospital_lobby_layout.yaml llm:=true screen:=true`
+
+| 실행 | robot 인자 | 결과 | 미션 | 처방/봉투 QR | 등록 전신 검사 | obs_1 HOLD 최고 | MATCH(+재확인) | 안내 출처(지연) | 행인 최소 / 멈춤 | 회복 | 복귀 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 20261206-235159 | turtlebot4 | done | 186.9 s | 1/1, 1/1 | 발 -0.04, 위 1.74 m ok | 0.210 | 0.788, 0.818 | llm (11.61 s) | 0.77 m / 1.4 s | 0 | 53.1 s, 0.085 m |
+| 20261206-235712 | turtlebot4 | done | 186.7 s | 1/1, 1/1 | 같음 | 0.210 | 0.786, 0.816 | llm (7.46 s) | 0.76 m / 1.3 s | 0 | 53.0 s, 0.171 m |
+| 20261207-010259 | 없음(기본) | done | 187.4 s | 1/1, 1/1 | 같음 | 0.207 | 0.786, 0.818 | llm (4.54 s) | 0.77 m / 1.1 s | 0 | 53.2 s, 0.113 m |
+| 20261207-010811 | 없음(기본) | done | 186.7 s | 1/1, 1/1 | 같음 | 0.209 | 0.800, 0.819 | llm (13.07 s) | 0.63 m / 4.1 s | 0 | 52.8 s, 0.093 m |
+| 20261207-011322 | 없음(기본) | done | 185.8 s | 1/1, 1/1 | 같음 | 0.208 | 0.783, 0.815 | llm (11.80 s) | 0.76 m / 1.2 s | 0 | 53.5 s, 0.107 m |
+
+- 5/5 `done virtual_handover`, 미션 185.8–187.4 s(`delivery_bot` 리허설 185.0–186.6 s), 복귀 5/5, `partial_body` 거부 0, `locate` 10/10 ok, Failed to make progress 0, Nav2 회복 동작 0, change_state 응답 유실 0.
+- 재식별: MATCH 0.783–0.819로 `delivery_bot`(0.828–0.836)보다 낮고 기준 0.76과의 차이가 최소 0.023이다. 방해 인물 HOLD 최고 0.207–0.210(`delivery_bot` 0.182–0.188). 대상과 방해 인물 사이 간격은 0.57 이상.
+- LLM: Gemini 3 Flash 5/5 `source=llm`(지연 4.5–13.1 s), `guidance shown ... source=llm` 5/5.
+- 로봇 화면: `localhost:8090/state.json`을 2초마다 기록(`results/tb4/screen_poll_20261207.jsonl`, 01:02 이후 3회와 아래 예외 시나리오 3회). 배송 실행마다 대기 중 → 약국으로 이동 → 대기실로 이동 → 환자 찾는 중 → 환자에게 이동 → 약 전달(안내 llm) → 전달 완료 순서로 바뀌었다. 약 전달 화면은 약 10 s(`handover_wait_s`) 유지.
+- 종료: 5회 모두 Traceback 0, 'process has died'는 gz sim −11 1줄뿐(이전과 같은 종료 단계 문제).
+
+**예외 시나리오** (같은 extra, robot 인자 없음)
+
+| 시나리오 | 실행 | 결과 | 주입 exit | Nav2 대기 | 복귀 | 판정 |
+|---|---|---|---|---|---|---|
+| prep_timeout | 20261207-011832 | failed preparation_timeout (113.3 s) | — | 0 s | 85.3 s, 0.128 m | 통과 |
+| late_nav2 | 20261207-012301 | done | pre 1, post 1 | 0 s | 52.7 s | 판정 불가(아래) |
+| late_nav2 | 20261207-013452 | done (200.0 s) | 0, 0 | 13.0 s | 52.9 s, 0.091 m | 통과 |
+| late_nav2 | 20261207-014020 | done (199.9 s) | 0, 0 | 12.0 s | 53.4 s, 0.130 m | 통과 |
+| late_nav2_nosettle | 20261207-012843 | done (199.9 s) | 0, 0 | 12.0 s | 52.5 s, 0.068 m | 통과 |
+
+- prep_timeout 화면 기록: 약국으로 이동 → 조제 대기 → 전달 실패. 복귀 85.3 s는 로비 약국(9.0, 18.8)에서 출발점까지라 길다(가는 길 82 s와 비슷). 12/3 `delivery_bot` 54.6 s는 소형 월드였다.
+- late_nav2 첫 회: 기동 중 amcl·planner_server의 change_state 응답이 유실돼 lifecycle_manager_navigation이 응답하지 않았고, 주입 `reset`이 30 s 시간 초과(exit 1)로 실패했다. 감시 노드가 Nav2를 켜서 배송은 끝났지만 주입이 적용되지 않아 하네스가 기대와 다름으로 셌다. 같은 시나리오를 2회 다시 돌려 2/2 통과. 이번 TB4 11회 중 응답 유실은 2회(이 실행과 아래 무효 실행)다.
+- 예외 시나리오 4회 모두 안내 `source=llm`, Traceback 0.
+
+**무효로 뺀 실행**
+
+- `20261206-234714`(TB4, done 205.6 s): 실행 중 내가 `run_delivery_demo.sh` 주석을 고쳐 bash가 103번째 줄에서 문법 오류를 내고 정리 트랩이 복귀 9.8 s 만에 launch를 끝냈다(`harness.out`). 같은 시각 사용자가 띄운 `delivery_bot` 실행(`20261206-234440`, `headless:=false`, 도메인 0)이 8090 포트를 쓰고 있어 이 실행의 robot_screen_node가 시작 직후 죽었다. map_server change_state 응답 유실로 감시 노드 개입 1회.
+
+**미확인**
+
+- Gazebo 화면(`headless:=false`)과 화면 녹화를 함께 켠 TB4 실행 시간. 위 결과는 모두 headless다.
+- MATCH 여유(최소 0.023)가 다른 조명·각도에서 유지되는지.
+
+- 원본: 하네스 `~/Robot_Project-pr60/results/demo/20261206-234714/`, `20261207-010259/`, `20261207-011832/`, `20261207-013452/`(runs.csv, summary.md), 하네스 로그 `~/Robot_Project-pr60/results/tb4/`(`harness_20261206.log`, `batch2_20261207.log`, `batch3_late_nav2_20261207.log`, `screen_poll_20261207.jsonl`), 실행 폴더 `~/Robot_Project-pr60/data/runtime/demo/<실행>/`(launch.log, status.log, summary.txt, env.txt, hook.log).
