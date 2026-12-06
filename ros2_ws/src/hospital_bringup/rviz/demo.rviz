@@ -1,5 +1,5 @@
 # 시연용 RViz (2026-12-07): 지도, 로봇 위치(AMCL 화살표)·footprint, 전역 경로(초록)·지역 경로(노랑), costmap,
-# 라이다(빨강, 행인 포함), 로봇 카메라, 환자 검출 화면(/perception/debug_image, 등록·재식별 때 상자와 점수).
+# MPPI 후보·최적 궤적(nav2_extra:=nav2_mppi_visualize.yaml일 때), 라이다(빨강, 행인 포함), 로봇 카메라, 환자 검출 화면(/perception/debug_image, 등록·재식별 때 상자와 점수).
 # 실행: ROS_DOMAIN_ID를 데모와 맞추고 LIBGL_ALWAYS_SOFTWARE=1 rviz2 -d <이 파일> --ros-args -p use_sim_time:=true
 Panels:
 - Class: rviz_common/Displays
@@ -131,7 +131,7 @@ Visualization Manager:
     Name: Global Planner
   - Class: rviz_common/Group
     Displays:
-    - Alpha: 0.699999988079071
+    - Alpha: 0.8
       Binary representation: false
       Binary threshold: 100
       Class: rviz_default_plugins/Map
@@ -181,6 +181,19 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /local_plan
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: MPPI Trajectories
+      Namespaces:
+        Candidate Trajectories: true
+        Optimal Trajectory: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /trajectories
       Value: true
     Enabled: true
     Name: Controller
