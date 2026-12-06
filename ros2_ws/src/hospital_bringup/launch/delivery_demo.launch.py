@@ -25,6 +25,9 @@ World, map, start pose and mission locations follow it.
 appearance_config:= (default share/patient_perception/config/appearance_features.yaml) selects the
 appearance feature/decision YAML, e.g. an older decision rule for comparison runs (scripts/sim/reid_rules/).
 
+rviz:=true opens RViz with share/hospital_bringup/rviz/demo.rviz (map, robot pose, paths, costmaps,
+lidar, robot camera, patient-detection image) in the same ROS domain, software GL (server GPU).
+
 Runtime data (DB, reference images) go to ``data_dir`` (default ./data, Git-ignored
 subfolders runtime/ and reference/). Run from the repository root.
 """
@@ -79,6 +82,7 @@ def generate_launch_description():
                               description="medication guidance by LLM API (needs a Gemini key); false = template"),
         DeclareLaunchArgument("llm_model", default_value="gemini-3-flash-preview"),
         DeclareLaunchArgument("screen", default_value="false", description="robot screen at http://localhost:8090"),
+        DeclareLaunchArgument("rviz", default_value="false", description="RViz with rviz/demo.rviz"),
         DeclareLaunchArgument("controller", default_value="rpp", choices=["rpp", "dwb", "mppi"]),
         DeclareLaunchArgument("handover_wait_s", default_value="10.0",
                               description="seconds the robot stays in handover (screen shows the guidance)"),
@@ -135,4 +139,8 @@ def generate_launch_description():
                                     "handover_wait_s": ParameterValue(LaunchConfiguration("handover_wait_s"),
                                                                       value_type=float),
                                     "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"])}]),
+        Node(package="rviz2", executable="rviz2", name="rviz2", output="log",
+             arguments=["-d", os.path.join(get_package_share_directory("hospital_bringup"), "rviz", "demo.rviz")],
+             parameters=[sim_time], additional_env={"LIBGL_ALWAYS_SOFTWARE": "1"},
+             condition=IfCondition(LaunchConfiguration("rviz"))),
     ])

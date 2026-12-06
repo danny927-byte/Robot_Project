@@ -33,6 +33,14 @@ people:
     upper: [0.1, 0.65, 0.15]
     lower: [0.1, 0.65, 0.15]
     seat: [5.5, 11.0, -1.5708]
+    # Demo: after registration the patient walks to the seat instead of being teleported (scenario_node).
+    # North of the reception desk, east along the lobby (0.5 m north of passerby_2's crossing at y 4.8),
+    # up the corridor and through the waiting-room door (x 6.5, y 8.5-10). The robot is still near home
+    # when the patient enters the corridor (0.9 m/s vs 0.26 m/s).
+    seat_walk:
+      path: [[3.7, 3.7], [3.7, 5.3], [7.6, 5.3], [7.6, 9.25], [5.5, 9.6]]
+      speed: 0.9
+      pause_dist: 0.8
     asset: patient_green
   patient_b:
     pose: [1.5, 11.0, -1.5708]

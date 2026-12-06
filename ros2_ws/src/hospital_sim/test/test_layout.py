@@ -217,6 +217,27 @@ class LayoutChecks:
                 gap = max(x - PASSERBY_HALF_WIDTH - x_left, x_right - (x + PASSERBY_HALF_WIDTH))
                 self.assertGreaterEqual(gap, PASSING_GAP, f"{name} blocks the corridor")
 
+    def test_seat_walk_stays_clear(self):
+        """A patient's walk to the seat (scenario_node seat_walk) keeps 0.25 m from walls and furniture
+        (except the last 0.3 m into the seat, which stands against its chair)."""
+        free = (self.pgm == 254).astype(np.uint8)
+        r = int(round(0.25 / self.res))
+        clear = cv2.erode(free, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))).astype(bool)
+        for name, spec in self.layout["people"].items():
+            if "seat_walk" not in spec:
+                continue
+            pts = [tuple(p) for p in spec["seat_walk"]["path"]] + [tuple(spec["seat"][:2])]
+            with self.subTest(person=name):
+                self.assertEqual(pts[0], tuple(spec["pose"][:2]), "seat_walk must start at the registration pose")
+                self.assertGreater(spec["seat_walk"]["speed"], 0)
+                for k, ((ax, ay), (bx, by)) in enumerate(zip(pts, pts[1:])):
+                    n = max(1, int(np.hypot(bx - ax, by - ay) / 0.05))
+                    last = n - 6 if k == len(pts) - 2 else n
+                    for i in range(last + 1):
+                        x, y = ax + (bx - ax) * i / n, ay + (by - ay) * i / n
+                        row, col = self.cell(x, y)
+                        self.assertTrue(clear[row, col], f"{name} walk hits a wall or furniture at ({x:.2f}, {y:.2f})")
+
     def test_standing_passersby_out_of_home_view(self):
         """Walkers stand at their pose until the robot leaves home: a second person there fails registration."""
         home = self.layout["locations"]["home"]
