@@ -1,0 +1,12 @@
+# 시연 구성(2026-12-07 통일). run_demo.sh와 demo_harness.py(모든 시나리오의 기본값)가 이 목록을 쓴다.
+# 시나리오·--extra의 같은 키가 이 값을 덮어쓴다. 한 줄에 launch 인자 하나, #은 주석.
+robot:=turtlebot4
+layout:=hospital_lobby_layout.yaml
+controller:=mppi
+nav2_extra:=nav2_mppi_visualize.yaml
+walkers:=true
+decor:=true
+llm:=true
+screen:=true
+headless:=false
+rviz:=true
