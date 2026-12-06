@@ -15,7 +15,7 @@ ends the mission as failed (preparation_timeout) and returns home.
 nav2_settle_s:= (default 3.0) is the mission's wait after it saw Nav2 come up late; 0 turns the
 wait off (failure-injection tests, scripts/sim/demo_harness.py late_nav2_nosettle).
 
-Select the robot with robot:=turtlebot4|delivery_bot (default turtlebot4, share/hospital_sim/
+Select the robot with robot:=turtlebot4_mast|turtlebot4|delivery_bot (default turtlebot4_mast, share/hospital_sim/
 config/robots.yaml): model, bridge, sensor TFs, Nav2 footprint overrides and the approach
 footprint follow it. Topic names stay the same, so the other nodes do not change.
 
@@ -67,7 +67,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml"),
-        DeclareLaunchArgument("robot", default_value="turtlebot4", choices=["turtlebot4", "delivery_bot"]),
+        DeclareLaunchArgument("robot", default_value="turtlebot4_mast", choices=["turtlebot4_mast", "turtlebot4", "delivery_bot"]),
         DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),
@@ -87,6 +87,8 @@ def generate_launch_description():
         DeclareLaunchArgument("handover_wait_s", default_value="10.0",
                               description="seconds the robot stays in handover (screen shows the guidance)"),
         DeclareLaunchArgument("prep_time_s", default_value="20.0"),
+        DeclareLaunchArgument("register_delay_s", default_value="0.0",
+                              description="wait after the prescription QR before registration (patient steps back)"),
         DeclareLaunchArgument("prep_timeout_s", default_value="120.0"),
         DeclareLaunchArgument("nav2_settle_s", default_value="3.0"),
         DeclareLaunchArgument("nav2_extra", default_value="",
@@ -140,6 +142,8 @@ def generate_launch_description():
                                                                      value_type=float),
                                     "handover_wait_s": ParameterValue(LaunchConfiguration("handover_wait_s"),
                                                                       value_type=float),
+                                    "register_delay_s": ParameterValue(LaunchConfiguration("register_delay_s"),
+                                                                       value_type=float),
                                     "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"])}]),
         Node(package="rviz2", executable="rviz2", name="rviz2", output="log",
              arguments=["-d", os.path.join(get_package_share_directory("hospital_bringup"), "rviz", "demo.rviz")],

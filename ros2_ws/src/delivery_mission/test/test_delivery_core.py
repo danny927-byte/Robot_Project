@@ -193,6 +193,15 @@ class MissionTests(unittest.TestCase):
         self.m = M.DeliveryMission(M.MissionConfig(observation_points=("o1", "o2"), search_rounds=1,
                                                    observations_per_point=2, prep_timeout_s=30))
 
+    def test_register_delay_step_back(self):
+        m = M.DeliveryMission(M.MissionConfig(observation_points=("o1",), register_delay_s=6.0))
+        m.start()
+        cmds = m.on_prescription("D1")
+        reg = [c for c in cmds if type(c).__name__ == "RegisterAppearance"][0]
+        persist = [c for c in cmds if type(c).__name__ == "Persist"][0]
+        self.assertEqual(reg.delay_s, 6.0)
+        self.assertEqual((persist.state, persist.reason), ("register_appearance", "step_back"))
+
     def _to_waiting_room(self):
         m = self.m
         self.assertEqual(kinds(m.start()), ["ScanPrescription"])

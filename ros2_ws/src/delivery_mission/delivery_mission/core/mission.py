@@ -143,6 +143,10 @@ class MissionConfig:
     # (docs/08 2026-11-23, MPPI at the pharmacy).
     scan_retry_s: float = 1.0
     max_register_attempts: int = 3
+    # Wait after the prescription read before the first appearance registration (demo: the patient held
+    # the QR close to the camera and now steps back so the whole body is in view). The state is
+    # register_appearance with reason "step_back" during the wait.
+    register_delay_s: float = 0.0
     max_approach_attempts: int = 2
     # Camera 1.0 m high, VFOV 46.8 deg: a 1.7 m person is fully visible from ~2.3 m; at 1.0 m only
     # the torso is, and the detector missed it (docs/08 2026-11-22). Verify far, then close in.
@@ -299,8 +303,9 @@ class DeliveryMission:
             return [ScanPrescription(delay_s=self.config.scan_retry_s)]
         self.delivery_id = delivery_id
         self._c.sensor_wait = 0
-        cmds = self._go(REGISTER_APPEARANCE)
-        cmds.append(RegisterAppearance(delivery_id))
+        delay = self.config.register_delay_s
+        cmds = self._go(REGISTER_APPEARANCE, "step_back" if delay > 0 else "")
+        cmds.append(RegisterAppearance(delivery_id, delay_s=delay))
         return cmds
 
     def on_appearance(self, ok: bool, reason: str = "") -> List[Any]:

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Scenario driver (simulation side only): moves the registered patient to a waiting-room seat.
+"""Scenario driver (simulation side only): the registered patient's movements.
 
-After registration the robot leaves for the pharmacy (``move_on_state``); this node then moves
-``patient_a`` to its ``seat`` from the layout. If the person has a ``seat_walk`` block
-(``path`` from the registration spot to the seat, ``speed`` m/s) the patient walks the path once
-in simulation time and stops at the seat facing the seat yaw, so the demo shows "the patient
-walked to the waiting room". Without it the patient is teleported as before. Poses are set with
-the Gazebo set_pose service (gz-transport Python bindings, ``gz service`` CLI as a fallback).
-While the robot is closer than ``seat_walk.pause_dist`` in front of the patient, the patient waits.
+1. ``show_qr`` (layout person block): before the mission the patient stands in front of the robot holding
+   the prescription QR board (``board``, ``board_ahead`` m in front, ``board_z`` high).
+2. On ``step_back_state`` (register_appearance) the board is put away (under the floor) and the patient
+   steps back to the layout ``pose`` for the full-body registration (the mission waits register_delay_s).
+3. On ``move_on_state`` (to_pharmacy) the patient walks ``seat_walk.path`` to the ``seat`` once and stands
+   there facing the seat yaw (or is teleported without ``seat_walk``). While the robot is closer than
+   ``seat_walk.pause_dist`` in front of the patient, the patient waits.
 
-This node is part of the simulated world, not of the robot. Perception and
+Poses go through the Gazebo set_pose service (gz-transport Python bindings, ``gz service`` CLI fallback),
+in simulation time. This node is part of the simulated world, not of the robot. Perception and
 mission nodes never receive the patient's name or pose from here.
 """
 import math
@@ -53,15 +54,18 @@ class Scenario(Node):
         super().__init__("scenario")
         self.declare_parameter("layout_file", "")
         self.declare_parameter("move_on_state", "to_pharmacy")
+        self.declare_parameter("step_back_state", "register_appearance")
         with open(self.get_parameter("layout_file").value, encoding="utf-8") as f:
             layout = yaml.safe_load(f)
         self.world = layout["world_name"]
         people = layout["people"]
+        self.people = people
+        self.boards = layout.get("qr_boards", {})
         self.moves = {name: spec["seat"] for name, spec in people.items() if "seat" in spec}
-        self.walks = {name: people[name]["seat_walk"] for name in self.moves if "seat_walk" in people[name]}
+        self.shows = {name: spec["show_qr"] for name, spec in people.items() if "show_qr" in spec}
         self.done = set()
-        self.walking = {}            # name -> seconds walked (pauses excluded)
-        self.paused_s = {}
+        self.walking = {}            # name -> {"path", "speed", "yaw", "pause", "t", "paused", "label"}
+        self.pending_show = set(self.shows)
         self.last_t = None
         self._gz = self._gz_transport()
         from tf2_ros import Buffer, TransformListener
@@ -70,6 +74,8 @@ class Scenario(Node):
         qos = QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(DeliveryStatus, "/delivery/status", self._on_status, qos)
         self.create_timer(0.1, self._tick)
+        if self.shows:
+            self.create_timer(1.0, self._place_shows)
 
     def _gz_transport(self):
         try:
@@ -80,16 +86,43 @@ class Scenario(Node):
             return None
         return GzNode(), Pose, Boolean
 
+    def _place_shows(self):
+        """Before the mission: the patient stands in front of the robot holding the prescription QR board."""
+        for name in list(self.pending_show):
+            sh = self.shows[name]
+            x, y, yaw = sh["pose"]
+            bx, by = x + sh.get("board_ahead", 0.2) * math.cos(yaw), y + sh.get("board_ahead", 0.2) * math.sin(yaw)
+            board_yaw = self.boards[sh["board"]]["pose"][3]
+            if self._set_pose(name, x, y, yaw) and self._set_pose(sh["board"], bx, by, board_yaw, sh.get("board_z", 1.0)):
+                self.pending_show.discard(name)
+                self.get_logger().info(f"scenario: {name} shows {sh['board']} at ({bx:.2f}, {by:.2f})")
+
+    def _start_walk(self, name, path, speed, yaw, pause, label):
+        self.walking[name] = {"path": [tuple(p) for p in path], "speed": speed, "yaw": yaw, "pause": pause,
+                              "t": 0.0, "paused": 0.0, "label": label}
+        self.get_logger().info(f"scenario: {name} starts walking ({label}) to {tuple(path[-1])}")
+
     def _on_status(self, msg):
+        if msg.state == self.get_parameter("step_back_state").value:
+            for name, sh in self.shows.items():
+                if name in self.walking or ("back:" + name) in self.done:
+                    continue
+                self.done.add("back:" + name)
+                self.pending_show.discard(name)
+                self._set_pose(sh["board"], 0.0, 0.0, 0.0, -5.0)   # QR board put away (under the floor)
+                x, y, yaw = self.people[name]["pose"]
+                self._start_walk(name, [sh["pose"][:2], (x, y)], sh.get("speed", 0.6), yaw, 0.0, "step back")
         if msg.state != self.get_parameter("move_on_state").value:
             return
         for name, (x, y, yaw) in self.moves.items():
-            if name in self.done or name in self.walking:
+            if name in self.done:
                 continue
-            if name in self.walks:
-                self.walking[name] = 0.0
-                self.paused_s[name] = 0.0
-                self.get_logger().info(f"scenario: {name} starts walking to ({x}, {y})")
+            w = self.people[name].get("seat_walk")
+            if w:
+                if self.walking.get(name, {}).get("label") == "to seat":
+                    continue
+                self.done.add(name)
+                self._start_walk(name, list(w["path"]) + [(x, y)], w["speed"], yaw, w.get("pause_dist", 0.8), "to seat")
                 continue
             ok = self._set_pose(name, x, y, yaw)
             self.get_logger().info(f"scenario: move {name} -> ({x}, {y}) {'ok' if ok else 'FAILED'}")
@@ -111,33 +144,31 @@ class Scenario(Node):
             return
         robot = self._robot_xy()
         for name in list(self.walking):
-            w, seat = self.walks[name], self.moves[name]
-            path = [tuple(p) for p in w["path"]] + [tuple(seat[:2])]
-            pose = oneway_pose(path, w["speed"], self.walking[name], seat[2])
-            if robot is not None and not pose[3] and robot_ahead(pose, robot, w.get("pause_dist", 0.8)):
-                self.paused_s[name] += dt
+            w = self.walking[name]
+            pose = oneway_pose(w["path"], w["speed"], w["t"], w["yaw"])
+            if w["pause"] > 0 and robot is not None and not pose[3] and robot_ahead(pose, robot, w["pause"]):
+                w["paused"] += dt
                 continue
-            self.walking[name] += dt
-            x, y, yaw, arrived = oneway_pose(path, w["speed"], self.walking[name], seat[2])
+            w["t"] += dt
+            x, y, yaw, arrived = oneway_pose(w["path"], w["speed"], w["t"], w["yaw"])
             ok = self._set_pose(name, x, y, yaw)
             if arrived and ok:
-                walked = self.walking.pop(name)
-                self.done.add(name)
-                self.get_logger().info(f"scenario: move {name} -> ({x}, {y}) ok (walked {walked:.1f}s, "
-                                       f"paused {self.paused_s[name]:.1f}s)")
+                del self.walking[name]
+                self.get_logger().info(f"scenario: move {name} -> ({x}, {y}) ok ({w['label']}, walked {w['t']:.1f}s, "
+                                       f"paused {w['paused']:.1f}s)")
 
-    def _set_pose(self, name, x, y, yaw):
+    def _set_pose(self, name, x, y, yaw, z=0.0):
         qz, qw = math.sin(yaw / 2), math.cos(yaw / 2)
         service = f"/world/{self.world}/set_pose"
         if self._gz:
             node, Pose, Boolean = self._gz
             req = Pose()
             req.name = name
-            req.position.x, req.position.y, req.position.z = x, y, 0.0
+            req.position.x, req.position.y, req.position.z = x, y, z
             req.orientation.z, req.orientation.w = qz, qw
             ok, rep = node.request(service, req, Pose, Boolean, 1000)
             return ok and rep.data
-        req = (f'name: "{name}", position: {{x: {x}, y: {y}, z: 0}}, '
+        req = (f'name: "{name}", position: {{x: {x}, y: {y}, z: {z}}}, '
                f'orientation: {{x: 0, y: 0, z: {qz}, w: {qw}}}')
         cmd = ["gz", "service", "-s", service, "--reqtype", "gz.msgs.Pose",
                "--reptype", "gz.msgs.Boolean", "--timeout", "2000", "--req", req]

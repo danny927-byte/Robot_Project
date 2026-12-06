@@ -56,6 +56,7 @@ class MissionNode(Node):
         p("prep_timeout_s", 120.0)
         p("verify_standoff", 2.5)      # re-verify the target from here (whole person in view)
         p("handover_standoff", 1.0)    # then close in to here for the virtual handover
+        p("register_delay_s", 0.0)    # wait after the QR read before registration (patient steps back)
         p("handover_wait_s", 10.0)   # time the "약 전달" screen + guidance stays up before done
         p("service_timeout_s", 10.0)
         p("nav2_ready_timeout_s", 120.0)  # wait this long for bt_navigator to be active per goal
@@ -78,6 +79,7 @@ class MissionNode(Node):
             search_rounds=self.get_parameter("search_rounds").value,
             observations_per_point=self.get_parameter("observations_per_point").value,
             prep_timeout_s=self.get_parameter("prep_timeout_s").value,
+            register_delay_s=float(self.get_parameter("register_delay_s").value),
             verify_standoff=self.get_parameter("verify_standoff").value,
             handover_standoff=self.get_parameter("handover_standoff").value,
         )

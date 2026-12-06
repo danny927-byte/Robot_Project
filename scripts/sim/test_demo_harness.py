@@ -35,5 +35,5 @@ def test_merge_later_overrides_same_key():
 
 def test_demo_args_file_is_the_unified_demo():
     args = H.demo_args()
-    assert "robot:=turtlebot4" in args and "controller:=mppi" in args
+    assert "robot:=turtlebot4_mast" in args and "controller:=mppi" in args
     assert all(":=" in a for a in args)

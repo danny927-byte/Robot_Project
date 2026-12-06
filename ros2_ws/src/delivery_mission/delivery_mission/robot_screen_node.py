@@ -214,7 +214,10 @@ class Screen(Node):
         rec = info["record"] or {}
         masked = mask_name(rec.get("patient", {}).get("name", ""))
         who = f"{masked}님" if masked else "환자분"
-        title, sub = (t.replace("{n}", who) for t in LABELS.get(state, (state, "")))
+        label = LABELS.get(state, (state, ""))
+        if state == "register_appearance" and s.get("reason") == "step_back":
+            label = ("{n}, 반가워요", "한 걸음 뒤로 물러나 주세요. 옷차림을 기억할게요")
+        title, sub = (t.replace("{n}", who) for t in label)
         show_med = state in ("handover", "done") and rec
         ref = None
         if info["ref_png"] is not None and state in SHOW_REFERENCE:
