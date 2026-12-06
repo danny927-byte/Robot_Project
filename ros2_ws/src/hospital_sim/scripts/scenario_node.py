@@ -92,8 +92,10 @@ class Scenario(Node):
             sh = self.shows[name]
             x, y, yaw = sh["pose"]
             bx, by = x + sh.get("board_ahead", 0.2) * math.cos(yaw), y + sh.get("board_ahead", 0.2) * math.sin(yaw)
-            board_yaw = self.boards[sh["board"]]["pose"][3]
-            if self._set_pose(name, x, y, yaw) and self._set_pose(sh["board"], bx, by, board_yaw, sh.get("board_z", 1.0)):
+            board = self.boards[sh["board"]]
+            # The model origin is on the floor and its board link sits at the layout board height.
+            model_z = sh.get("board_z", board["pose"][2]) - board["pose"][2]
+            if self._set_pose(name, x, y, yaw) and self._set_pose(sh["board"], bx, by, board["pose"][3], model_z):
                 self.pending_show.discard(name)
                 self.get_logger().info(f"scenario: {name} shows {sh['board']} at ({bx:.2f}, {by:.2f})")
 
