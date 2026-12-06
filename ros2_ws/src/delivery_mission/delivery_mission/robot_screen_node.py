@@ -225,7 +225,7 @@ class Screen(Node):
         elif state == "register_appearance" and s.get("reason") == "step_back":
             label = ("{n}, 반가워요", "한 걸음 뒤로 물러나 주세요. 옷차림을 기억할게요")
         title, sub = (t.replace("{n}", who) for t in label)
-        show_med = state in ("handover", "done") and rec
+        show_med = state == "handover" and rec   # 완료 화면에는 복약 카드를 띄우지 않는다
         ref = None
         if info["ref_png"] is not None and state in SHOW_REFERENCE:
             ref = f"/ref.png?id={did}"
