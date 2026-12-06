@@ -15,7 +15,7 @@
     - RGB-D 영상은 800x600, HFOV 1.047, 10 Hz다(공식 시뮬레이터 320x240, HFOV 1.25, 30 Hz).
       OAK-D RGB의 가운데를 자른 화면으로 보고, 처방 QR이 모듈당 3 px 이상(3.5 px)이 되도록 정했다.
     - 라이다는 360 샘플·10 Hz, 방향은 base_link와 같다(공식 640 샘플·62 Hz, yaw +90°).
-    - 타워 기둥·상판·약 보관함은 겉모습으로만 넣었다(visibility_flags 2, 카메라·라이다에는 안 찍힘). 메시는 없다.
+    - 상판은 위로 기울인 카메라 시야를 가려 넣지 않았다. 대신 카메라 뒤에 기둥과 약 보관함을 겉모습으로만 넣었다(카메라·라이다에 안 찍힘). 메시는 없다.
     - Create 3 노드(도킹, 범퍼, HMI)는 없다. /cmd_vel은 geometry_msgs/Twist다.
 
   프레임 (gz_frame_id → ROS frame_id), 고정 변환은 launch가 config/robots.yaml 값으로 발행한다:
@@ -63,56 +63,34 @@
         <geometry><box><size>0.0225 0.097 0.03</size></box></geometry>
         <material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse></material>
       </visual>
-      <!-- 시연용 겉모습(2026-12-07): 실제 TB4의 기둥·상판과 그 위 약 보관함. 보이기만 하고 충돌·질량은 없다.
-           visibility_flags 2 = 로봇 카메라·라이다의 visibility_mask(0xFFFFFFFD)에서 빠져 센서에는 찍히지 않는다
-           (상판이 위로 기울인 카메라 시야와 라이다 평면을 가리지 않게). Gazebo 화면에는 보인다. -->
-      <visual name="tower_0_vis">
-        <pose>0.07 0.11 0.23 0 0 0</pose>
-        <geometry><cylinder><radius>0.01</radius><length>0.23</length></cylinder></geometry>
+      <!-- 시연용 겉모습(2026-12-07): 뒤쪽 기둥 2개와 그 위 약 보관함. 보이기만 하고 충돌·질량은 없다.
+           visibility_mask는 rgbd_camera에 적용되지 않았다(서버 프레임 비교). 그래서 모든 점이 카메라 근평면(0.1 m)
+           뒤에 오도록 카메라(x -0.06)보다 뒤(x <= -0.07)에 두고, 라이다 평면(z 0.193)을 지나는 기둥은 라이다
+           최소 거리 0.164 m 안에 둔다. 카메라·라이다 영상이 바뀌지 않는지 results/tb4/vis에서 비교했다. -->
+      <visual name="mast_0_vis">
+        <pose>-0.10 0.07 0.2575 0 0 0</pose>
+        <geometry><cylinder><radius>0.012</radius><length>0.285</length></cylinder></geometry>
         <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse></material>
-        <visibility_flags>2</visibility_flags>
       </visual>
-      <visual name="tower_1_vis">
-        <pose>0.07 -0.11 0.23 0 0 0</pose>
-        <geometry><cylinder><radius>0.01</radius><length>0.23</length></cylinder></geometry>
+      <visual name="mast_1_vis">
+        <pose>-0.10 -0.07 0.2575 0 0 0</pose>
+        <geometry><cylinder><radius>0.012</radius><length>0.285</length></cylinder></geometry>
         <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse></material>
-        <visibility_flags>2</visibility_flags>
-      </visual>
-      <visual name="tower_2_vis">
-        <pose>-0.11 0.09 0.23 0 0 0</pose>
-        <geometry><cylinder><radius>0.01</radius><length>0.23</length></cylinder></geometry>
-        <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse></material>
-        <visibility_flags>2</visibility_flags>
-      </visual>
-      <visual name="tower_3_vis">
-        <pose>-0.11 -0.09 0.23 0 0 0</pose>
-        <geometry><cylinder><radius>0.01</radius><length>0.23</length></cylinder></geometry>
-        <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse></material>
-        <visibility_flags>2</visibility_flags>
-      </visual>
-      <visual name="top_plate_vis">
-        <pose>0 0 0.351 0 0 0</pose>
-        <geometry><cylinder><radius>0.16</radius><length>0.012</length></cylinder></geometry>
-        <material><ambient>0.2 0.2 0.2 1</ambient><diffuse>0.2 0.2 0.2 1</diffuse></material>
-        <visibility_flags>2</visibility_flags>
       </visual>
       <visual name="med_box_vis">
-        <pose>0 0 0.457 0 0 0</pose>
-        <geometry><box><size>0.26 0.22 0.2</size></box></geometry>
+        <pose>-0.12 0 0.48 0 0 0</pose>
+        <geometry><box><size>0.10 0.22 0.16</size></box></geometry>
         <material><ambient>0.92 0.92 0.92 1</ambient><diffuse>0.92 0.92 0.92 1</diffuse></material>
-        <visibility_flags>2</visibility_flags>
       </visual>
       <visual name="med_cross_a_vis">
-        <pose>0 0 0.559 0 0 0</pose>
-        <geometry><box><size>0.12 0.035 0.004</size></box></geometry>
+        <pose>-0.069 0 0.48 0 0 0</pose>
+        <geometry><box><size>0.002 0.10 0.03</size></box></geometry>
         <material><ambient>0.85 0.1 0.1 1</ambient><diffuse>0.85 0.1 0.1 1</diffuse></material>
-        <visibility_flags>2</visibility_flags>
       </visual>
       <visual name="med_cross_b_vis">
-        <pose>0 0 0.559 0 0 0</pose>
-        <geometry><box><size>0.035 0.12 0.004</size></box></geometry>
+        <pose>-0.069 0 0.48 0 0 0</pose>
+        <geometry><box><size>0.002 0.03 0.10</size></box></geometry>
         <material><ambient>0.85 0.1 0.1 1</ambient><diffuse>0.85 0.1 0.1 1</diffuse></material>
-        <visibility_flags>2</visibility_flags>
       </visual>
       <!-- Create 3는 앞 캐스터 하나지만, 바퀴축 바로 위 질량에서 뒤로 기우는 것을 막으려고 뒤에도 둔다
            (delivery_bot과 같은 이유: 기울면 라이다가 바닥을 장애물로 찍는다). -->
@@ -138,7 +116,6 @@
           <scan><horizontal><samples>360</samples><resolution>1</resolution>
             <min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal></scan>
           <range><min>0.164</min><max>12.0</max><resolution>0.01</resolution></range>
-          <visibility_mask>4294967293</visibility_mask>
           <noise><type>gaussian</type><mean>0</mean><stddev>0.01</stddev></noise>
         </lidar>
       </sensor>
@@ -155,7 +132,6 @@
           <image><width>800</width><height>600</height><format>R8G8B8</format></image>
           <clip><near>0.1</near><far>10.0</far></clip>
           <depth_camera><clip><near>0.1</near><far>10.0</far></clip></depth_camera>
-          <visibility_mask>4294967293</visibility_mask>
         </camera>
       </sensor>
     </link>
