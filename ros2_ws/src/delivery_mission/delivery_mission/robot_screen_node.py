@@ -77,6 +77,8 @@ main{flex:1;display:flex;gap:28px;padding:14px 30px 26px;min-height:0}
 #left{flex:1.3;display:flex;flex-direction:column;justify-content:center;min-width:0}
 #t{font-size:56px;font-weight:800;line-height:1.2;color:#103b46}#s{font-size:27px;color:#3d5f6a;margin-top:12px;line-height:1.4}
 body.failed #t{color:#b53a36}
+#nt{display:none;margin-top:22px;align-self:flex-start;font-size:19px;color:#0f6f5f;background:#e3f4ef;
+border-radius:24px;padding:8px 18px}
 #ref{flex:.7;display:none;flex-direction:column;align-items:center;justify-content:center;background:#fff;
 border-radius:22px;padding:18px;box-shadow:0 4px 18px rgba(16,59,70,.08)}
 #ref img{max-height:50vh;max-width:100%;border-radius:14px;border:4px solid #19a38b;background:#dfe9ea}
@@ -93,7 +95,7 @@ padding:3px 10px;border-radius:14px;margin-left:10px;vertical-align:middle;font-
 </style></head><body>
 <header><div class="logo"><div class="cross">+</div>가상시뮬병원 약 배송 로봇</div><div id="clock"></div></header>
 <div id="steps"></div>
-<main><div id="left"><div id="t">안녕하세요</div><div id="s"></div>
+<main><div id="left"><div id="t">안녕하세요</div><div id="s"></div><div id="nt"></div>
 <div id="med"><h3>복약 안내<span class="chk">약사 확인 정보</span></h3><div id="ml"></div><div id="gt"></div></div></div>
 <div id="ref"><img id="ri" alt="기억한 옷차림"><div id="refcap"></div></div></main>
 <script>
@@ -102,6 +104,7 @@ function esc(t){return String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>
 function render(d){
 document.body.className=d.state==='failed'?'failed':'';
 document.getElementById('t').textContent=d.title;document.getElementById('s').textContent=d.subtitle;
+const nt=document.getElementById('nt');nt.textContent=d.notice||'';nt.style.display=d.notice?'block':'none';
 document.getElementById('steps').innerHTML=d.steps.map((name,i)=>{let c='st',dot=i+1;
  if(d.state==='failed'&&i===d.step){c+=' fail';dot='!';}
  else if(i<d.step||d.state==='done'){c+=' done';dot='✓';}else if(i===d.step)c+=' cur';
@@ -215,8 +218,10 @@ class Screen(Node):
         masked = mask_name(rec.get("patient", {}).get("name", ""))
         who = f"{masked}님" if masked else "환자분"
         label = LABELS.get(state, (state, ""))
+        notice = ""
         if state == "idle" and s.get("reason") == "reset":
-            label = ("{n}의 정보를 안전하게 지웠어요", "약 전달이 끝나 기억했던 옷차림을 삭제했어요. 다음 분, 처방전 QR을 보여 주세요")
+            label = ("다음 분, 어서 오세요", "처방전의 QR 코드를 화면 아래 카메라에 보여 주세요")
+            notice = "이전 환자분의 정보는 안전하게 삭제했어요"
         elif state == "register_appearance" and s.get("reason") == "step_back":
             label = ("{n}, 반가워요", "한 걸음 뒤로 물러나 주세요. 옷차림을 기억할게요")
         title, sub = (t.replace("{n}", who) for t in label)
@@ -230,7 +235,7 @@ class Screen(Node):
             caption = f"{who}, 맞으시죠?"
         else:
             caption = f"{who}의 옷차림을 기억했어요"
-        return {"state": state, "title": title, "subtitle": sub, "delivery_id": did,
+        return {"state": state, "title": title, "subtitle": sub, "notice": notice, "delivery_id": did,
                 "steps": [n for n, _ in STEPS], "step": failed_step if state == "failed" else step_index(state),
                 "reference": ref, "reference_caption": caption,
                 "meds": rec.get("medications", []) if show_med else [],

@@ -24,4 +24,4 @@ def test_reset_and_step_back_texts_are_patient_facing():
     import inspect
     from delivery_mission import robot_screen_node as rs
     src = inspect.getsource(rs.Screen.snapshot)
-    assert "안전하게 지웠어요" in src and "한 걸음 뒤로" in src
+    assert "다음 분, 어서 오세요" in src and "안전하게 삭제" in src and "한 걸음 뒤로" in src
