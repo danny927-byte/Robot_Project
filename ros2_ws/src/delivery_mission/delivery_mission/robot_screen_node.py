@@ -215,7 +215,9 @@ class Screen(Node):
         masked = mask_name(rec.get("patient", {}).get("name", ""))
         who = f"{masked}님" if masked else "환자분"
         label = LABELS.get(state, (state, ""))
-        if state == "register_appearance" and s.get("reason") == "step_back":
+        if state == "idle" and s.get("reason") == "reset":
+            label = ("{n}의 정보를 안전하게 지웠어요", "약 전달이 끝나 기억했던 옷차림을 삭제했어요. 다음 분, 처방전 QR을 보여 주세요")
+        elif state == "register_appearance" and s.get("reason") == "step_back":
             label = ("{n}, 반가워요", "한 걸음 뒤로 물러나 주세요. 옷차림을 기억할게요")
         title, sub = (t.replace("{n}", who) for t in label)
         show_med = state in ("handover", "done") and rec

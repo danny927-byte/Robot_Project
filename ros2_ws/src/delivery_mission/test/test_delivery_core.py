@@ -123,6 +123,15 @@ class StoreTests(unittest.TestCase):
     def tearDown(self):
         self.store.close()
 
+    def test_purge_appearance_after_terminal(self):
+        d = self.store.create(self.rx)
+        self.store.set_appearance(d.delivery_id, "ref/DLV-0/appearance.json", "hsv-hist/abc")
+        self.store.set_state(d.delivery_id, "done", "virtual_handover")
+        got = self.store.purge_appearance(d.delivery_id)
+        self.assertIsNone(got.appearance_path)
+        self.assertEqual((got.state, got.feature_version), ("done", "hsv-hist/abc"))
+        self.assertEqual([e.state for e in self.store.events(d.delivery_id)][-1], "appearance_purged")
+
     def test_create_and_events(self):
         d = self.store.create(self.rx)
         self.assertEqual((d.delivery_id, d.state, d.package_id), ("DLV-0", "registered", "MOCK-PK-001"))

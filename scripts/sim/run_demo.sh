@@ -10,5 +10,6 @@ mapfile -t ARGS < <(grep -v '^\s*#' "$ROOT/scripts/sim/demo_args.txt" | sed '/^\
 if [ "${OPEN_SCREEN:-1}" = 1 ] && ! pgrep -f -- "--profile $HOME/firefox-robot-screen" > /dev/null; then
   ( sleep 50; exec bash "$ROOT/scripts/sim/open_robot_screen.sh" ) > /dev/null 2>&1 &
 fi
+export NEXT_PATIENT="${NEXT_PATIENT:-1}"
 exec systemd-inhibit --what=sleep:idle:handle-lid-switch --why="delivery demo" \
   bash "$ROOT/scripts/sim/run_delivery_demo.sh" "${ARGS[@]}" "$@"

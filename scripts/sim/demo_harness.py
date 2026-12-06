@@ -216,6 +216,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         logf.flush()
 
     env_over = {"WARMUP": str(a.warmup)} if a.warmup else {}
+    if not a.no_demo_base:
+        env_over["NEXT_PATIENT"] = "1"   # demo ending: reset + next patient's QR after the return (run_delivery_demo.sh)
     rows: List[Tuple[str, RunRecord]] = []
     base = [] if a.no_demo_base else demo_args()
     log(f"out={out} scenarios={a.scenarios} runs={a.runs} base={base} extra={a.extra}")

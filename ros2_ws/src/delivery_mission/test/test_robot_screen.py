@@ -18,3 +18,10 @@ def test_no_internal_terms_on_screen():
     for title, sub in LABELS.values():
         for word in ("LLM", "QR 점수", "score", "delivery_id"):
             assert word not in title + sub
+
+
+def test_reset_and_step_back_texts_are_patient_facing():
+    import inspect
+    from delivery_mission import robot_screen_node as rs
+    src = inspect.getsource(rs.Screen.snapshot)
+    assert "안전하게 지웠어요" in src and "한 걸음 뒤로" in src

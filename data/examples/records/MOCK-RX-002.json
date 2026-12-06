@@ -1,0 +1,20 @@
+{
+  "prescription_id": "MOCK-RX-002",
+  "simulation_only": true,
+  "_note": "Pharmacist-confirmed values standing in for the hospital system. Invented patient, doctor and drug. Second patient of the demo (shows the next QR after the first delivery).",
+  "patient": {"name": "가상환자 이파랑", "age": 35},
+  "hospital": "가상시뮬병원",
+  "doctor": "가상의사 이모의",
+  "diagnosis": {
+    "name": "알레르기 비염",
+    "findings": "재채기, 콧물 1주일",
+    "plan": "항히스타민제 7일 복용",
+    "date": "2026-12-01"
+  },
+  "medications": [
+    {"code": "MOCK-B", "name": "모의항히스타민B 정 10mg", "dose": "1정", "times_per_day": 1,
+     "timing": "자기 전", "days": 7}
+  ],
+  "cautions": ["졸릴 수 있으니 운전은 피하세요."],
+  "documents": {}
+}

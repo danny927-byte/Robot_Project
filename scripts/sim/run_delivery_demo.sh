@@ -139,3 +139,31 @@ fi
     echo "== 복귀: $RETURN_RESULT (return_home 주행 없음)"
   fi
 } | tee "$OUT/summary.txt"
+
+# 시연 마무리(NEXT_PATIENT=1, run_demo.sh·하네스 시연 구성): 복귀 뒤 미션이 끝난 배송의 외형 자료를 지우고
+# (purge_after_return → status idle/reset), 다음 환자가 처방 QR을 보여 주면 /delivery/start로 새 배송을 받아
+# QR 판독과 새 외형 등록까지 확인한다. 위의 배송·복귀 측정과 summary 앞부분에는 영향이 없다.
+if [ "${NEXT_PATIENT:-0}" = 1 ] && [ "$RETURN_RESULT" = succeeded ] && kill -0 "$LP" 2>/dev/null; then
+  NP="미측정"
+  for _ in $(seq 1 30); do grep -qE "^reason: reset" "$OUT/status.log" && break; sleep 1; done
+  if grep -qE "^reason: reset" "$OUT/status.log"; then
+    REF_LEFT="$(find "$OUT/data/reference" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)"
+    sleep "${NEXT_WAIT:-10}"   # 다음 환자가 걸어와 QR을 든다(scenario_node)
+    TP0="$(grep -cE '^state: to_pharmacy' "$OUT/status.log")"
+    TE0="$(grep -cE '^state: (done|failed|cancelled)' "$OUT/status.log")"
+    timeout 20 ros2 service call /delivery/start std_srvs/srv/Trigger > "$OUT/start2.log" 2>&1
+    NP="시간 초과"
+    for _ in $(seq 1 60); do
+      if [ "$(grep -cE '^state: to_pharmacy' "$OUT/status.log")" -gt "$TP0" ]; then NP="등록 완료"; break; fi
+      if [ "$(grep -cE '^state: (done|failed|cancelled)' "$OUT/status.log")" -gt "$TE0" ]; then
+        NP="실패($(grep -A1 -E '^state: (done|failed|cancelled)' "$OUT/status.log" | grep reason | tail -1))"; break
+      fi
+      sleep 1
+    done
+    echo "== 다음 환자: $NP (이전 배송 외형 폴더 삭제 뒤 남은 수 $REF_LEFT)" | tee -a "$OUT/summary.txt"
+    grep -E '\[delivery_mission\]: (reset|\[)' "$OUT/launch.log" | tail -4 | sed -E 's/^.*\[delivery_mission\]: /   /' \
+      | tee -a "$OUT/summary.txt"
+  else
+    echo "== 다음 환자: 초기화(reset) 없음" | tee -a "$OUT/summary.txt"
+  fi
+fi

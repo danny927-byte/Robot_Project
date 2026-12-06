@@ -66,6 +66,8 @@ class Scenario(Node):
         self.done = set()
         self.walking = {}            # name -> {"path", "speed", "yaw", "pause", "t", "paused", "label"}
         self.pending_show = set(self.shows)
+        self.next = layout.get("next_patient")     # demo ending: the next patient after the reset
+        self.next_phase = "waiting"                # waiting -> coming -> showing -> stepping_back -> done
         self.last_t = None
         self._gz = self._gz_transport()
         from tf2_ros import Buffer, TransformListener
@@ -99,12 +101,36 @@ class Scenario(Node):
                 self.pending_show.discard(name)
                 self.get_logger().info(f"scenario: {name} shows {sh['board']} at ({bx:.2f}, {by:.2f})")
 
-    def _start_walk(self, name, path, speed, yaw, pause, label):
+    def _next_shows(self):
+        n = self.next
+        x, y, yaw = n["show_pose"]
+        board = self.boards[n["board"]]
+        bx, by = x + n.get("board_ahead", 0.2) * math.cos(yaw), y + n.get("board_ahead", 0.2) * math.sin(yaw)
+        if self._set_pose(n["board"], bx, by, board["pose"][3], n.get("board_z", board["pose"][2]) - board["pose"][2]):
+            self.next_phase = "showing"
+            self.get_logger().info(f"scenario: {n['model']} shows {n['board']} at ({bx:.2f}, {by:.2f})")
+
+    def _start_walk(self, name, path, speed, yaw, pause, label, on_arrive=None):
         self.walking[name] = {"path": [tuple(p) for p in path], "speed": speed, "yaw": yaw, "pause": pause,
-                              "t": 0.0, "paused": 0.0, "label": label}
+                              "t": 0.0, "paused": 0.0, "label": label, "on_arrive": on_arrive}
         self.get_logger().info(f"scenario: {name} starts walking ({label}) to {tuple(path[-1])}")
 
     def _on_status(self, msg):
+        if self.next and msg.state == "idle" and msg.reason == "reset" and self.next_phase == "waiting":
+            n = self.next
+            self.next_phase = "coming"
+            self._start_walk(n["model"], n["walk_in"], n.get("speed", 0.9), n["show_pose"][2], 0.0, "next patient",
+                             on_arrive=self._next_shows)
+            return
+        if (self.next and self.next_phase == "showing" and msg.state == self.get_parameter("step_back_state").value
+                and msg.reason == "step_back"):
+            n = self.next
+            self.next_phase = "stepping_back"
+            self._set_pose(n["board"], 0.0, 0.0, 0.0, -5.0)
+            x, y, yaw = n["register_pose"]
+            self._start_walk(n["model"], [n["show_pose"][:2], (x, y)], n.get("speed", 0.6), yaw, 0.0,
+                             "next step back", on_arrive=lambda: setattr(self, "next_phase", "done"))
+            return
         if msg.state == self.get_parameter("step_back_state").value:
             for name, sh in self.shows.items():
                 if name in self.walking or ("back:" + name) in self.done:
@@ -156,6 +182,8 @@ class Scenario(Node):
             ok = self._set_pose(name, x, y, yaw)
             if arrived and ok:
                 del self.walking[name]
+                if w.get("on_arrive"):
+                    w["on_arrive"]()
                 self.get_logger().info(f"scenario: move {name} -> ({x}, {y}) ok ({w['label']}, walked {w['t']:.1f}s, "
                                        f"paused {w['paused']:.1f}s)")
 
