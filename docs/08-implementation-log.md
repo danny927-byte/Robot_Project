@@ -1596,3 +1596,28 @@ main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인�
 - MATCH 여유(최소 0.023)가 다른 조명·각도에서 유지되는지.
 
 - 원본: 하네스 `~/Robot_Project-pr60/results/demo/20261206-234714/`, `20261207-010259/`, `20261207-011832/`, `20261207-013452/`(runs.csv, summary.md), 하네스 로그 `~/Robot_Project-pr60/results/tb4/`(`harness_20261206.log`, `batch2_20261207.log`, `batch3_late_nav2_20261207.log`, `screen_poll_20261207.jsonl`), 실행 폴더 `~/Robot_Project-pr60/data/runtime/demo/<실행>/`(launch.log, status.log, summary.txt, env.txt, hook.log).
+
+## Gazebo 화면 측정, Chrome 서버 정지, 시연 화면 보완과 구성 통일 — 2026-12-07 새벽
+
+브랜치 `claude/project-thread-0b8ld8`, 서버 `~/Robot_Project-pr60`. 모두 TurtleBot 4.
+
+**Gazebo 화면을 켠 측정** (`headless:=false` + RViz, 브라우저·화면 녹화 없음, 02:35–02:51): `walk_mppi` 로비 `llm:=true screen:=true` 3/3 `done`, 미션 186.8 / 187.6 / 187.4 s(headless 5회 185.8–187.4 s), 복귀 3/3(52.9–53.7 s), 안내 3/3 `source=llm`, MATCH 0.785–0.821, 회복 0, Traceback 0, 감시 노드 개입 0. 부하(loadavg 1분) 최대 26.3(32코어). 원본 `results/demo/20261207-023529/`, 실행 `data/runtime/demo/20261207-{023529,024043,024557}`, 부하 `results/tb4/gui/loadavg_*0235*.txt`.
+
+**Chrome이 서버를 두 번 멈춤** (원인 확인, 사용 중단)
+
+- 02:20(재부팅 02:22): 로봇 화면용 `google-chrome --app=http://localhost:8090`가 뜬 직후 커널 `nouveau ... gr: TRAP_CCACHE [FAULT] ... ch 9 [chrome[34310]]`, `chrome failed to idle channel`, PGRAPH TLB flush timeout이 이어지고 시스템이 멈췄다.
+- 02:25(재부팅 02:30): `--disable-gpu`와 `LIBGL_ALWAYS_SOFTWARE=1`을 줘도 같은 오류(`chrome[4892]`). 두 번 모두 오류를 낸 프로세스는 Chrome뿐이고 Gazebo·RViz·GNOME 화면 녹화(D-Bus `ScreencastArea`)는 그 전 50 s 동안 오류가 없었다.
+- 원본 `results/tb4/gui/crash_20261207-0219/`, `crash_20261207-0224/`(kernel_nouveau.txt 등). 이 서버(G210, nouveau)에서는 Chrome을 쓰지 않는다. 화면 녹화는 사용자 요청으로 하지 않았다.
+- Firefox(snap 147, 전용 프로필 `~/firefox-robot-screen`, `gfx.webrender.software`·`layers.acceleration.disabled`·`webgl.disabled`): 03:06부터 켜 두는 동안 nouveau 오류 0건(확인 계속). 이 세션(Claude 앱 AppArmor 제약)에서는 snap Firefox에 신호를 보낼 수 없어(`kill` 허가 거부) 오류 감시 후 강제 종료는 사용자가 직접 실행할 때만 동작한다.
+
+**시연 화면 보완** (사용자 요청)
+
+- 환자 A 걷기: `scenario_node`가 layout `seat_walk`가 있으면 등록 뒤 접수대 → 로비 → 복도 → 대기실 문 → 의자까지 sim 시간 0.9 m/s로 걷고 의자 앞에 서서 멈춘다(로봇이 앞 0.8 m 안이면 기다림). 첫 실행 14.5 s 걸어 도착, 멈춤 0 s, 배송 `done` 190.2 s, MATCH 0.800/0.819(`data/runtime/demo/20261207-025645`).
+- 시연용 RViz `hospital_bringup/rviz/demo.rviz`, `delivery_demo.launch.py rviz:=true`: 지도, AMCL 화살표, footprint, 전역·지역 경로, costmap, 라이다, 로봇 카메라, `/perception/debug_image`, MPPI 후보·최적 궤적(`nav2_extra:=nav2_mppi_visualize.yaml`, `/trajectories`). 소프트웨어 GL에서 RViz가 `indexed_8bit_image` 셰이더 링크 경고 1줄을 낸다(`MESA_GL_VERSION_OVERRIDE`로도 같음). 지도가 실제로 그려지는지는 화면으로 확인하지 못했다.
+- Gazebo 화면이 로봇을 따라감: `headless:=false`이면 `/gui/follow`(+ offset −3, 0, 2.5). 로그 `gui_follow: following turtlebot4`.
+- TB4 겉모습: 기둥·상판·약 보관함을 `visibility_flags`로 센서에서 빼려 했지만 rgbd_camera는 `visibility_mask`를 적용하지 않았다(출발점 RGB에서 상판이 화면 위쪽을 가림, `results/tb4/vis/compare.png`). 카메라 근평면(0.1 m) 뒤(x ≤ −0.07)로 기둥 2개와 약 보관함(높이 약 0.56 m)을 옮기고 다시 비교: 깊이 동일, RGB는 48만 화소 중 7화소만 최대 6/255 차이, 라이다 차이는 같은 모델 두 실행 사이와 같은 잡음 수준(`results/tb4/vis/{before,after2,after2b}`).
+- 환자용 로봇 화면(`robot_screen_node`): 6단계 진행 표시, 상태별 환자 문구(가린 이름 "김*록님"), 등록 프레임에서 자른 옷차림 사진(DB `appearance_path`), 약 전달 때 약사 확인 기록(`records`)의 약·1회량·횟수·시점·기간 카드와 안내 문장. 내부 용어(LLM, 점수, 배송 번호)는 화면에 없다. 실제 배송 기록으로 그린 스크린샷 `results/tb4/ui/ui_*.png`(Firefox headless, nouveau 오류 0).
+
+**시연 구성 통일**: `scripts/sim/demo_args.txt` 한 곳(robot turtlebot4, 로비, MPPI + 궤적 표시, 행인·장식, LLM, 로봇 화면 노드, Gazebo 화면, RViz). `scripts/sim/run_demo.sh`가 절전 방지로 1회 실행하고 50 s 뒤 `open_robot_screen.sh`(Firefox)를 연다. `demo_harness.py`의 모든 시나리오가 이 목록에서 시작하고 시나리오·`--extra`가 같은 키를 덮어쓴다(`--no-demo-base`면 이전 기본값). 이 구성으로 시연 5회 + prep_timeout + late_nav2 2회 + late_nav2_nosettle 검증을 03:15에 시작했다(결과는 다음 기록).
+
+**미확인**: RViz 지도·costmap이 소프트웨어 GL에서 실제로 보이는지(사용자 화면 확인 필요), Firefox 장시간 안정성, 통일 구성 반복 결과.
