@@ -37,3 +37,8 @@ def test_demo_args_file_is_the_unified_demo():
     args = H.demo_args()
     assert "robot:=turtlebot4_mast" in args and "controller:=mppi" in args
     assert all(":=" in a for a in args)
+
+
+def test_merge_empty_value_removes_key():
+    assert H.merge_args(["controller:=mppi", "nav2_extra:=x.yaml"], ["controller:=rpp", "nav2_extra:="]) == \
+        ["controller:=rpp"]

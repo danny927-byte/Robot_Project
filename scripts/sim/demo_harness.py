@@ -109,12 +109,15 @@ def demo_args(path: Path = DEMO_ARGS_FILE) -> List[str]:
 
 
 def merge_args(*groups) -> List[str]:
-    """key:=value lists merged left to right; a later group overrides the same key, order of first use kept."""
+    """key:=value lists merged left to right; a later group overrides the same key, order of first use kept.
+    ``key:=`` (empty value) removes the key: ros2 launch rejects empty values (2026-12-07, RPP runs died)."""
     merged: Dict[str, str] = {}
     for group in groups:
         for arg in group:
-            key, sep, _ = arg.partition(":=")
+            key, sep, value = arg.partition(":=")
             merged[key if sep else arg] = arg
+            if sep and value == "":
+                merged.pop(key)
     return list(merged.values())
 
 
