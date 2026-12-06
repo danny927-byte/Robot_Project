@@ -1,4 +1,4 @@
-# 로봇 선택 프로필 (robot:=<키>). 기본은 delivery_bot.
+# 로봇 선택 프로필 (robot:=<키>). 기본은 turtlebot4(2026-12-06부터, 맨 앞에 둔다).
 # 읽는 곳: launch/hospital.launch.py(스폰·브리지·고정 TF), hospital_bringup nav2.launch.py(Nav2 덮어쓰기),
 #          delivery_demo.launch.py(approach_planner footprint_radius), test/test_robots.py, test/test_layout.py.
 #
@@ -9,21 +9,6 @@
 #   footprint_radius  approach_planner가 사람 둘레 정지 지점에서 비어 있어야 하는 원 반지름 [m]
 #   lidar / camera  base_link 기준 센서 자세. model.sdf의 센서 <pose>와 같아야 한다(test_robots.py가 확인)
 #                   camera.rpy의 pitch가 음수면 위를 본다
-delivery_bot:
-  model: delivery_bot
-  bridge: hospital_bridge.yaml
-  nav2_overrides: ""
-  footprint_radius: 0.25
-  lidar: {frame: lidar_link, xyz: [0.0, 0.0, 0.25], rpy: [0.0, 0.0, 0.0]}
-  camera:
-    frame: camera_link
-    optical_frame: camera_optical_frame
-    xyz: [0.10, 0.0, 1.00]
-    rpy: [0.0, 0.0, 0.0]
-    hfov: 1.047
-    width: 640
-    height: 480
-
 turtlebot4:
   model: turtlebot4
   bridge: turtlebot4_bridge.yaml
@@ -38,3 +23,18 @@ turtlebot4:
     hfov: 1.047
     width: 800
     height: 600
+
+delivery_bot:
+  model: delivery_bot
+  bridge: hospital_bridge.yaml
+  nav2_overrides: ""
+  footprint_radius: 0.25
+  lidar: {frame: lidar_link, xyz: [0.0, 0.0, 0.25], rpy: [0.0, 0.0, 0.0]}
+  camera:
+    frame: camera_link
+    optical_frame: camera_optical_frame
+    xyz: [0.10, 0.0, 1.00]
+    rpy: [0.0, 0.0, 0.0]
+    hfov: 1.047
+    width: 640
+    height: 480

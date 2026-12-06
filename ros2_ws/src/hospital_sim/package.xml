@@ -3,7 +3,7 @@
 <package format="3">
   <name>hospital_sim</name>
   <version>0.1.0</version>
-  <description>Gazebo Sim worlds and bridges for the hospital delivery simulation. Camera test world, small hospital world (generated from config/hospital_layout.yaml), delivery_bot model, static map and scenario driver.</description>
+  <description>Gazebo Sim worlds and bridges for the hospital delivery simulation. Camera test world, small hospital world (generated from config/hospital_layout.yaml), TurtleBot 4 (default) and delivery_bot models, static map and scenario driver.</description>
   <maintainer email="todo@example.com">Robot_Project team</maintainer>
   <license>TODO</license>
 

@@ -71,15 +71,15 @@ ros2 launch hospital_bringup delivery_demo.launch.py layout:=hospital_lobby_layo
 
 ## 로봇 선택 (`robot:=`)
 
-기본 로봇은 저장소 안의 `delivery_bot`이고, `robot:=turtlebot4`로 TurtleBot 4 Standard 치수 모델을 고를 수 있습니다. 두 로봇 모두 ROS 토픽 이름(`/cmd_vel`, `/odom`, `/tf`, `/scan`, `/camera/image`, `/camera/depth_image`, `/camera/camera_info`)이 같아서 QR·외형 인식·접근 계획·미션 노드는 바꾸지 않습니다.
+기본 로봇은 TurtleBot 4 Standard 치수 모델(`turtlebot4`)이고, `robot:=delivery_bot`으로 저장소 안의 이전 기본 로봇을 고를 수 있습니다(2026-12-06에 기본값을 바꿈). 두 로봇 모두 ROS 토픽 이름(`/cmd_vel`, `/odom`, `/tf`, `/scan`, `/camera/image`, `/camera/depth_image`, `/camera/camera_info`)이 같아서 QR·외형 인식·접근 계획·미션 노드는 바꾸지 않습니다.
 
 ```bash
-ros2 launch hospital_sim hospital.launch.py robot:=turtlebot4
-ros2 launch hospital_bringup delivery_demo.launch.py robot:=turtlebot4 layout:=hospital_lobby_layout.yaml
-bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4
+ros2 launch hospital_sim hospital.launch.py                     # turtlebot4 (기본)
+ros2 launch hospital_bringup delivery_demo.launch.py layout:=hospital_lobby_layout.yaml
+bash scripts/sim/run_delivery_demo.sh robot:=delivery_bot      # 이전 기본 로봇
 ```
 
-| 항목 | `delivery_bot` (기본) | `turtlebot4` |
+| 항목 | `delivery_bot` | `turtlebot4` (기본) |
 | --- | --- | --- |
 | 모델 | `models/delivery_bot/model.sdf` | `models/turtlebot4/model.sdf` |
 | 몸체 반지름 / Nav2 `robot_radius` | 0.20 / 0.22 m | 0.17 / 0.18 m |

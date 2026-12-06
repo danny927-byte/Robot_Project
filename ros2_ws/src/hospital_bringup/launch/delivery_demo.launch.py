@@ -15,7 +15,7 @@ ends the mission as failed (preparation_timeout) and returns home.
 nav2_settle_s:= (default 3.0) is the mission's wait after it saw Nav2 come up late; 0 turns the
 wait off (failure-injection tests, scripts/sim/demo_harness.py late_nav2_nosettle).
 
-Select the robot with robot:=delivery_bot|turtlebot4 (default delivery_bot, share/hospital_sim/
+Select the robot with robot:=turtlebot4|delivery_bot (default turtlebot4, share/hospital_sim/
 config/robots.yaml): model, bridge, sensor TFs, Nav2 footprint overrides and the approach
 footprint follow it. Topic names stay the same, so the other nodes do not change.
 
@@ -64,7 +64,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml"),
-        DeclareLaunchArgument("robot", default_value="delivery_bot", choices=["delivery_bot", "turtlebot4"]),
+        DeclareLaunchArgument("robot", default_value="turtlebot4", choices=["turtlebot4", "delivery_bot"]),
         DeclareLaunchArgument("data_dir", default_value=os.path.join(os.getcwd(), "data")),
         DeclareLaunchArgument("model_path", default_value=os.path.join(os.getcwd(), "weights", "yolo26n.onnx")),
         DeclareLaunchArgument("headless", default_value="true"),

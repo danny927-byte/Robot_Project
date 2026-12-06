@@ -3,12 +3,12 @@
     ros2 launch hospital_sim hospital.launch.py
     ros2 launch hospital_sim hospital.launch.py headless:=false   # GUI on a desktop session
     ros2 launch hospital_sim hospital.launch.py layout:=hospital_lobby_layout.yaml
-    ros2 launch hospital_sim hospital.launch.py robot:=turtlebot4
+    ros2 launch hospital_sim hospital.launch.py robot:=delivery_bot   # previous default robot
 
 ``layout`` is a file name in share/hospital_sim/config/ (default hospital_layout.yaml);
 the world, robot spawn pose and scenario all come from it.
 
-``robot`` is a key of config/robots.yaml (default delivery_bot, or turtlebot4). It picks the
+``robot`` is a key of config/robots.yaml (default turtlebot4, or delivery_bot). It picks the
 model, the bridge file and the static sensor TFs. ROS topic names do not change with the robot.
 
 Gazebo runs with LIBGL_ALWAYS_SOFTWARE=1 (server GPU G210/nouveau, AGENTS.md).
@@ -65,7 +65,7 @@ def generate_launch_description():
                               description="mission state that starts the walkers (to_waiting_room: same encounter every run)"),
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml",
                               description="layout file in share/hospital_sim/config/"),
-        DeclareLaunchArgument("robot", default_value="delivery_bot", choices=["delivery_bot", "turtlebot4"],
+        DeclareLaunchArgument("robot", default_value="turtlebot4", choices=["turtlebot4", "delivery_bot"],
                               description="robot profile in share/hospital_sim/config/robots.yaml"),
         OpaqueFunction(function=_launch_setup),
     ])

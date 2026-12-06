@@ -7,7 +7,7 @@
 #   bash scripts/sim/run_delivery_demo.sh
 #   TIMEOUT=900 WARMUP=45 bash scripts/sim/run_delivery_demo.sh
 #   bash scripts/sim/run_delivery_demo.sh layout:=hospital_lobby_layout.yaml controller:=rpp   # 나머지 인자는 launch로
-#   bash scripts/sim/run_delivery_demo.sh robot:=turtlebot4                                     # TurtleBot 4 모델
+#   bash scripts/sim/run_delivery_demo.sh robot:=delivery_bot                                   # 이전 기본 로봇(기본은 turtlebot4)
 #
 # - 실행마다 data/runtime/demo/<타임스탬프>/ 에 launch.log, status.log, data/(배송 DB·참조 외형)를 남긴다.
 #   data_dir을 실행마다 새로 쓰므로 이전 실행의 처방이 duplicate로 거부되지 않는다.

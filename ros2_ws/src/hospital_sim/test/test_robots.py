@@ -42,7 +42,7 @@ def sensor_pose_in_base(link, sensor):
 
 class RobotProfileTests(unittest.TestCase):
     def test_default_robot_listed_first(self):
-        self.assertEqual(next(iter(ROBOTS)), "delivery_bot")
+        self.assertEqual(next(iter(ROBOTS)), "turtlebot4")
 
     def test_profiles(self):
         for name, prof in ROBOTS.items():

@@ -9,7 +9,7 @@ layout:=<file in share/hospital_sim/config/> (default hospital_layout.yaml) pick
 (maps/<world_name>.yaml) and overrides the AMCL initial pose with its robot_spawn.
 An explicit map:= takes precedence over the layout's map.
 
-robot:=delivery_bot|turtlebot4 (default delivery_bot) adds that robot's nav2_overrides file from
+robot:=turtlebot4|delivery_bot (default turtlebot4) adds that robot's nav2_overrides file from
 share/hospital_sim/config/robots.yaml (e.g. config/nav2_turtlebot4.yaml) after params:=,
 so footprint and laser ranges follow the robot while the controller block stays shared.
 nav2_extra:=<file in hospital_bringup/config/> is loaded after that (e.g. nav2_wide_inflation.yaml).
@@ -39,7 +39,7 @@ def generate_launch_description():
             os.path.join(bringup, "config", "nav2_"), LaunchConfiguration("controller"), ".yaml"]),
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml",
                               description="layout file in share/hospital_sim/config/"),
-        DeclareLaunchArgument("robot", default_value="delivery_bot", choices=["delivery_bot", "turtlebot4"],
+        DeclareLaunchArgument("robot", default_value="turtlebot4", choices=["turtlebot4", "delivery_bot"],
                               description="robot profile in share/hospital_sim/config/robots.yaml"),
         DeclareLaunchArgument("map", default_value="", description="map yaml; empty = the layout's map"),
         DeclareLaunchArgument("watchdog", default_value="true"),
