@@ -1,4 +1,5 @@
-# 시연용 RViz (2026-12-07): 지도, 로봇 위치(AMCL 화살표)·footprint, 전역 경로(초록)·지역 경로(노랑), costmap,
+# 시연용 RViz (2026-12-07): 지도, 로봇 위치(AMCL 화살표)·AMCL 입자 구름(하늘색)·footprint, 장소 이름표·임무 상태 글자(/demo/markers),
+# 재식별 결과(/perception/reid_markers, 초록=대상 MATCH, 회색=다른 사람, 점수), 전역 경로(초록)·지역 경로(노랑), costmap,
 # MPPI 후보·최적 궤적(nav2_extra:=nav2_mppi_visualize.yaml일 때), 라이다(빨강, 행인 포함), 로봇 카메라, 환자 검출 화면(/perception/debug_image, 등록·재식별 때 상자와 점수).
 # 실행: ROS_DOMAIN_ID를 데모와 맞추고 LIBGL_ALWAYS_SOFTWARE=1 rviz2 -d <이 파일> --ros-args -p use_sim_time:=true
 Panels:
@@ -230,6 +231,49 @@ Visualization Manager:
       Value: /scan
     Use Fixed Frame: true
     Use rainbow: true
+    Value: true
+  - Class: nav2_rviz_plugins/ParticleCloud
+    Enabled: true
+    Name: AMCL Particles
+    Color: 0; 220; 255
+    Alpha: 1
+    Shape: Arrow (Flat)
+    Min Arrow Length: 0.1
+    Max Arrow Length: 0.3
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Value: /particle_cloud
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: Places + Mission State
+    Namespaces:
+      mission_state: true
+      place_labels: true
+      place_pins: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /demo/markers
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: Re-ID Result (green = target)
+    Namespaces:
+      reid_sphere: true
+      reid_text: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /perception/reid_markers
     Value: true
   - Class: rviz_default_plugins/PoseWithCovariance
     Enabled: true

@@ -25,8 +25,9 @@ World, map, start pose and mission locations follow it.
 appearance_config:= (default share/patient_perception/config/appearance_features.yaml) selects the
 appearance feature/decision YAML, e.g. an older decision rule for comparison runs (scripts/sim/reid_rules/).
 
-rviz:=true opens RViz with share/hospital_bringup/rviz/demo.rviz (map, robot pose, paths, costmaps,
-lidar, robot camera, patient-detection image) in the same ROS domain, software GL (server GPU).
+rviz:=true opens RViz with share/hospital_bringup/rviz/demo.rviz (map, robot pose, AMCL particles, paths,
+costmaps, lidar, robot camera, patient-detection image, place labels + mission state from demo_markers_node,
+re-ID result markers) in the same ROS domain, software GL (server GPU).
 
 Runtime data (DB, reference images) go to ``data_dir`` (default ./data, Git-ignored
 subfolders runtime/ and reference/). Run from the repository root.
@@ -149,6 +150,8 @@ def generate_launch_description():
                                     "purge_after_return": ParameterValue(LaunchConfiguration("purge_after_return"),
                                                                          value_type=bool),
                                     "db_path": PathJoinSubstitution([data_dir, "runtime", "deliveries.db"])}]),
+        Node(package="delivery_mission", executable="demo_markers_node", name="demo_markers", output="log",
+             parameters=[sim_time, {"layout_file": layout}], condition=IfCondition(LaunchConfiguration("rviz"))),
         Node(package="rviz2", executable="rviz2", name="rviz2", output="log",
              arguments=["-d", os.path.join(get_package_share_directory("hospital_bringup"), "rviz", "demo.rviz")],
              parameters=[sim_time], additional_env={"LIBGL_ALWAYS_SOFTWARE": "1"},

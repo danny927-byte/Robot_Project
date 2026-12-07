@@ -24,5 +24,6 @@ setup(
         "qr_scanner_node = delivery_mission.qr_scanner_node:main",
         "guidance_node = delivery_mission.guidance_node:main",
         "robot_screen_node = delivery_mission.robot_screen_node:main",
+        "demo_markers_node = delivery_mission.demo_markers_node:main",
     ]},
 )
