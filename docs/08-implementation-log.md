@@ -1657,3 +1657,11 @@ main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인�
 - 원본: `results/demo/official_20261207/{mppi_01..20,rpp_01..20,exc_1,exc_2}/runs.csv`, 회차별 표·요약 `results/tb4/official_analysis.txt`(`results/tb4/tools/analyze_official.py`), 실행 폴더 `data/runtime/demo/20261207-0{41221..62210}`(MPPI·예외), `20261207-{082623..102533}`(RPP).
 
 **예외 시나리오** (같은 시나리오): prep_timeout `failed preparation_timeout` + 복귀 85.9 s, late_nav2 2/2 `done`(Nav2 대기 ≥ 2 s), late_nav2_nosettle `done`. 4/4 기대대로 끝났다(`exc_1`, `exc_2`). 이 4회의 B 등록은 1/4였고, 행인 멈춤 수정 전이었다.
+
+## 시연 RViz 표시 추가와 새 로봇 화면 최종 확인 — 2026-12-07 오전
+
+**RViz 추가(349be17)**: `demo_markers_node`(rviz:=true일 때 실행)가 배치 파일 `locations`의 장소 핀·이름표, 로봇 옆 임무 상태 글자, 동쪽 빈 구역(14.75, 12.0)의 배송 번호·상태 배너를 `/demo/markers`로 낸다. `appearance_node`는 find_target마다 후보 전원을 depth+TF로 위치 계산해 `/perception/reid_markers`에 표시한다(초록 = MATCH 대상, 회색 = 다른 사람, 점수). 판정 뒤에 하는 표시 전용이다. `demo.rviz`에 AMCL 입자 구름(`nav2_rviz_plugins/ParticleCloud`, `/particle_cloud`)과 두 MarkerArray를 넣었다. RViz 글꼴에 한글 글리프가 없어 표시 글자는 영어다. 단위 테스트 4개 추가, 패키지 테스트 delivery_mission 64·patient_perception 30·hospital_sim 66(+2 skip)·target_navigation 18 통과.
+
+**확인 실행 1(TB4 + 기둥, MPPI, 시연 구성, `data/runtime/demo/20261207-103654`)**: done, 복귀 succeeded 53.4 s, 목표까지 0.019 m. `ros2 topic echo`(도메인 177)로 본 값: `/demo/markers`에 장소 이름 6개(Reception (home), Pharmacy, Waiting room entrance, Viewpoint 1–3)와 상태 글자(to_pharmacy → to_waiting_room → search_move 순서로 갱신), `/particle_cloud` 입자 611개, `/perception/reid_markers`에 HOLD 때 회색 0.18–0.19, MATCH 때 초록 "MATCH 0.83"과 회색 0.17. 표시 위치는 (5.30, 10.85)·(3.36, 10.83)·(1.43, 10.82)로 좌석(5.5/3.5/1.5, 11.0) 앞이다. RViz 로그의 오류는 이전 실행에도 있던 `indexed_8bit_image.vert` 셰이더 1줄뿐이고 플러그인 적재 오류는 없었다. 화면 캡처는 GUI 실행과 겹치면 서버가 멈춘 적이 있어 하지 않았다.
+
+**새 로봇 화면(PR 62, 7b75aaf) 병합(2c5f669)** 뒤 확인 실행 2(같은 구성, `data/runtime/demo/20261207-104327`): done, MATCH 0.824·0.836, 다른 사람 HOLD 0.175–0.176, 복귀 succeeded 53.3 s, 목표까지 0.125 m, 다음 환자 등록 완료(이전 외형 폴더 삭제 뒤 0개), Traceback 0. 안내는 Gemini 일일 한도로 기본 안내문(source=template)이었다. 이번 회차는 전신 등록이 첫 확인 실행보다 14 s 늦었다: 등록 시도 9번이 `body_check_unavailable:tf_unavailable:"map" ... does not exist`, 1번이 TF 과거 외삽으로 미뤄진 뒤 성공했다(launch.log). 시작 시점에 AMCL의 map TF가 아직 없었던 것으로, 미션은 설계대로 다시 관찰했다. 화면 문구(맞이 "다음 분, 어서 오세요", 완료 "{n}, 약 잘 챙겨 드시고 안녕히 가세요", 완료 화면 복약 카드 없음)는 병합 뒤 `robot_screen_node.py`에서 그대로임을 확인했다.
