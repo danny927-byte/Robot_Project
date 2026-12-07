@@ -15,6 +15,7 @@
   <exec_depend>hospital_sim</exec_depend>
   <exec_depend>delivery_mission</exec_depend>
   <exec_depend>patient_perception</exec_depend>
+  <exec_depend>rviz2</exec_depend>
   <exec_depend>target_navigation</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
   <exec_depend>nav2_amcl</exec_depend>
@@ -27,6 +28,7 @@
   <exec_depend>nav2_mppi_controller</exec_depend>
   <exec_depend>dwb_core</exec_depend>
   <exec_depend>nav2_regulated_pure_pursuit_controller</exec_depend>
+  <exec_depend>nav2_rviz_plugins</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

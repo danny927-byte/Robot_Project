@@ -4,6 +4,10 @@ Services  /perception/register_appearance (delivery_interfaces/RegisterAppearanc
           /perception/find_target         (delivery_interfaces/FindTarget)
 Subscribes /camera/image, /camera/depth_image, /camera/camera_info
 Publishes  /perception/debug_image (boxes + scores, original header kept)
+           /perception/reid_markers (MarkerArray, display only: each person of the last find_target in
+           target_frame, green = matched target, grey = others, with the score)
+           /perception/reid_decision (std_msgs/String JSON, display only: decision, reason, candidates,
+           best score and margin of the last find_target; latched)
 
 * Person boxes come from a pretrained YOLO ONNX model on CPU (``model_path``,
   weights are not in Git). Without weights the services answer ``no_detector``
@@ -18,6 +22,7 @@ Publishes  /perception/debug_image (boxes + scores, original header kept)
   ``min_body_height_m`` (e.g. an upper-body box over a desk) is refused as
   ``partial_body:...`` so the mission observes again (any robot/camera height).
 """
+import json
 import math
 import os
 from collections import deque
@@ -34,6 +39,9 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
+from std_msgs.msg import String
+from visualization_msgs.msg import Marker, MarkerArray
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from tf2_ros import Buffer, TransformException, TransformListener
 import tf2_geometry_msgs  # noqa: F401  (registers PointStamped transforms)
 
@@ -89,6 +97,10 @@ class AppearanceNode(Node):
         self.create_subscription(CameraInfo, "/camera/camera_info", lambda m: setattr(self, "info", m),
                                  qos_profile_sensor_data)
         self.debug_pub = self.create_publisher(Image, "/perception/debug_image", 2)
+        self.reid_pub = self.create_publisher(MarkerArray, "/perception/reid_markers", 2)
+        p("reid_marker_lifetime_s", 30.0)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+        self.decision_pub = self.create_publisher(String, "/perception/reid_decision", latched)
         self.tf_buffer = Buffer()
         # Own thread: _locate waits up to tf_timeout_s inside a service callback, and with the default
         # (spin_thread=False) no TF arrives while that callback blocks the executor, so a frame 2 ms
@@ -241,15 +253,64 @@ class AppearanceNode(Node):
         obs = res.observation
         obs.match_score = float(result.best_score) if result.best_score is not None else float("nan")
         obs.match_margin = float(result.margin) if result.margin is not None else float("nan")
+        self.decision_pub.publish(String(data=json.dumps({
+            "delivery_id": req.delivery_id, "decision": result.decision, "reason": result.reason,
+            "candidates": len(dets), "best": None if not math.isfinite(obs.match_score) else round(obs.match_score, 3),
+            "margin": None if not math.isfinite(obs.match_margin) else round(obs.match_margin, 3)})))
         self.get_logger().info(f"find {req.delivery_id}: {result.decision} {result.reason} "
                                f"best={obs.match_score:.3f} margin={obs.match_margin:.3f} n={len(dets)}")
         if result.decision != "match":
             obs.reason = result.reason
+            self._publish_reid_markers(msg, depth_msg, candidates, scores, None, None)
             return res
         obs.observation_id = result.best.observation_id
         self._locate(msg, result.best.bbox, obs, depth_msg)
         self._log_locate(req.delivery_id, msg, result.best.bbox, obs, synced=depth_msg is not None)
+        self._publish_reid_markers(msg, depth_msg, candidates, scores, result.best.observation_id, obs)
         return res
+
+    def _publish_reid_markers(self, msg, depth_msg, candidates, scores, match_id, match_obs):
+        """Display only: locate every candidate (depth + TF) and mark it; the decision is already made."""
+        if self.reid_pub.get_subscription_count() == 0:
+            return
+        out = MarkerArray()
+        clear = Marker()
+        clear.action = Marker.DELETEALL
+        out.markers.append(clear)
+        life = Duration(seconds=self.get_parameter("reid_marker_lifetime_s").value).to_msg()
+        for i, cand in enumerate(candidates):
+            matched = cand.observation_id == match_id
+            if matched and match_obs is not None:
+                pos = match_obs
+            else:
+                pos = TargetObservation()
+                self._locate(msg, cand.bbox, pos, depth_msg)
+            if not pos.valid:
+                continue
+            score = scores.get(cand.observation_id)
+            r, g, b = (0.1, 0.9, 0.2) if matched else (0.6, 0.6, 0.6)
+            for kind in ("sphere", "text"):
+                m = Marker()
+                m.header.frame_id = pos.header.frame_id
+                m.header.stamp = msg.header.stamp
+                m.ns, m.id, m.action, m.lifetime = f"reid_{kind}", i, Marker.ADD, life
+                m.pose.position.x, m.pose.position.y = pos.position.x, pos.position.y
+                m.pose.orientation.w = 1.0
+                m.color.r, m.color.g, m.color.b, m.color.a = r, g, b, 0.9
+                if kind == "sphere":
+                    m.type = Marker.SPHERE
+                    m.pose.position.z = 1.0
+                    m.scale.x = m.scale.y = m.scale.z = 0.55 if matched else 0.45
+                else:
+                    m.type = Marker.TEXT_VIEW_FACING
+                    m.pose.position.y += 0.6  # beside the sphere in the top-down view
+                    m.pose.position.z = 1.6
+                    m.scale.z = 0.4
+                    m.color.a = 1.0
+                    txt = "--" if score is None else f"{score:.2f}"
+                    m.text = f"MATCH {txt}" if matched else txt
+                out.markers.append(m)
+        self.reid_pub.publish(out)
 
     def _camera_pose(self, frame_id):
         """Latest camera pose (x, y, yaw) in target_frame, or None. For logs only."""

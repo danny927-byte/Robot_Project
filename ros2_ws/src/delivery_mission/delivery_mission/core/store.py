@@ -171,6 +171,19 @@ class DeliveryStore:
                 raise UnknownDelivery(delivery_id)
         return self.get(delivery_id)
 
+    def purge_appearance(self, delivery_id: str) -> Delivery:
+        """After the delivery ends: forget the stored appearance (the reference files are deleted by the
+        caller). Keeps the delivery row and adds an ``appearance_purged`` event."""
+        with self._lock, self._db:
+            now = self._clock()
+            cur = self._db.execute(
+                "UPDATE deliveries SET appearance_path=NULL, updated_at=? WHERE delivery_id=?", (now, delivery_id))
+            if cur.rowcount == 0:
+                raise UnknownDelivery(delivery_id)
+            self._db.execute("INSERT INTO delivery_events (delivery_id, state, reason, at) VALUES (?,?,?,?)",
+                             (delivery_id, "appearance_purged", "", now))
+        return self.get(delivery_id)
+
     def events(self, delivery_id: str) -> List[DeliveryEvent]:
         with self._lock:
             rows = self._db.execute(

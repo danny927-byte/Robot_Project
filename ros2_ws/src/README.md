@@ -8,7 +8,7 @@
 | `patient_perception` | ament_python | core: 의복 특징·매칭, YOLO ONNX 전후처리. 노드: `appearance_node` (등록·재매칭·RGB-D→TF 위치) | core 28 tests, 노드 미실행 |
 | `target_navigation` | ament_python | core: depth 단위·역투영·정차 목표(footprint·선시 검사). 노드: `approach_planner_node` | core 12 tests, 노드 미실행 |
 | `delivery_mission` | ament_python | core: 처방/봉투 QR, SQLite 배송 DB, 가상 약국, 상태 머신. 노드: `qr_scanner_node`, `pharmacy_node`, `mission_node` | core 21 tests, 노드 미실행 |
-| `hospital_sim` | ament_cmake | 카메라 시험 월드(C-1), 소형 병원 월드·지도·QR 텍스처(`scripts/generate_world.py`로 생성), `delivery_bot` 모델, 브리지, `scenario_node` | 배치 5 tests, Gazebo 미실행 |
+| `hospital_sim` | ament_cmake | 카메라 시험 월드(C-1), 소형 병원 월드·지도·QR 텍스처(`scripts/generate_world.py`로 생성), `turtlebot4`(기본)·`delivery_bot` 모델, 브리지, `scenario_node` | 배치 5 tests, Gazebo 미실행 |
 | `hospital_bringup` | ament_cmake | Nav2 DWB 설정, `nav2.launch.py`, 전체 `delivery_demo.launch.py` | 미실행 |
 
 ## 노드 연결

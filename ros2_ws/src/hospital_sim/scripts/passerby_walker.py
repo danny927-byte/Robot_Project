@@ -77,6 +77,8 @@ class Walkers(Node):
         self.paused_s = {n: 0.0 for n in self.walkers}
         self.min_dist = {n: math.inf for n in self.walkers}
         self.start_t = None
+        self.stopped = False   # after the delivery reset (next patient's registration needs one person in view)
+        self.poses = {n: s["pose"] for n, s in layout.get("passersby", {}).items() if "walk" in s}
         self.last_t = None
         self.last_report = None
         self._gz = self._gz_transport()
@@ -103,6 +105,14 @@ class Walkers(Node):
         return GzNode(), Pose, Boolean
 
     def _on_status(self, msg):
+        if msg.state == "idle" and msg.reason == "reset" and not self.stopped:
+            # The delivery is over (mission purge_after_return): walkers go back to their standing poses,
+            # out of the home camera view, so the next patient's registration sees one person.
+            self.stopped = True
+            for name, (x, y, yaw) in self.poses.items():
+                self._set_pose(name, x, y, yaw)
+            self.get_logger().info("passerby_walker: stop on reset, back to standing poses")
+            return
         if self.start_t is None and msg.state == self.get_parameter("start_on_state").value:
             self.start_t = self.get_clock().now()
             self.get_logger().info(f"passerby_walker: start on {msg.state}")
@@ -118,7 +128,7 @@ class Walkers(Node):
         now = self.get_clock().now()
         dt = 0.0 if self.last_t is None else (now - self.last_t).nanoseconds * 1e-9
         self.last_t = now
-        if self.start_t is None or dt <= 0 or dt > 1.0:  # not started, or sim clock jumped
+        if self.stopped or self.start_t is None or dt <= 0 or dt > 1.0:  # stopped/not started, or clock jumped
             return
         since = (now - self.start_t).nanoseconds * 1e-9
         robot = self._robot_xy()

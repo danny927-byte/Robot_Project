@@ -123,8 +123,9 @@ def qr_model(name: str, spec) -> str:
     mat = ""  # OBJ/MTL diffuse texture works with Ogre1; no PBR-only material.
     # The dark backing box's front face sits 1 cm behind the code. With a 1 mm gap (before 2026-11-30)
     # the backing z-fought through half of the code for some camera poses (TurtleBot 4 tilt 0.32 rad).
+    # ``stand: false``: a hand-held board (scenario_node moves it with the patient), no stand to the floor.
     stand = box_link("stand", (0.04, 0.04, max(0.01, z - s / 2)), (0.03, 0, (z - s / 2) / 2, 0, 0, 0),
-                     (0.3, 0.3, 0.3))
+                     (0.3, 0.3, 0.3)) if spec.get("stand", True) else ""
     return (f"<model name='{name}'><static>true</static><pose>{x} {y} 0 0 0 {yaw}</pose>"
             f"<link name='board'><pose>0 0 {z} 0 0 0</pose><visual name='qr'>{geo}{mat}</visual>"
             f"<visual name='back'><pose>-0.02 0 0 0 0 0</pose><geometry><box><size>0.02 {s + 0.04} {s + 0.04}"

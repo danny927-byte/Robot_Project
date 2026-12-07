@@ -33,6 +33,24 @@ people:
     upper: [0.1, 0.65, 0.15]
     lower: [0.1, 0.65, 0.15]
     seat: [5.5, 11.0, -1.5708]
+    # Demo: before the mission the patient stands 1.35 m in front of the robot holding the prescription QR
+    # board at chest height (0.2 m ahead of the body, 1.0 m high, 1.15 m from the robot camera); after the
+    # read the board is put away and the patient steps back to ``pose`` for the full-body registration
+    # (mission register_delay_s), then walks to the seat (seat_walk). scenario_node does all of it.
+    show_qr:
+      pose: [2.35, 3.0, 3.1416]
+      board: qr_prescription
+      board_ahead: 0.2
+      board_z: 1.0
+      speed: 0.6
+    # Demo: after registration the patient walks to the seat instead of being teleported (scenario_node).
+    # North of the reception desk, east along the lobby (0.5 m north of passerby_2's crossing at y 4.8),
+    # up the corridor and through the waiting-room door (x 6.5, y 8.5-10). The robot is still near home
+    # when the patient enters the corridor (0.9 m/s vs 0.26 m/s).
+    seat_walk:
+      path: [[3.7, 3.7], [3.7, 5.3], [7.6, 5.3], [7.6, 9.25], [5.5, 9.6]]
+      speed: 0.9
+      pause_dist: 0.8
     asset: patient_green
   patient_b:
     pose: [1.5, 11.0, -1.5708]
@@ -84,7 +102,13 @@ qr_boards:
   qr_prescription:
     pose: [2.5, 2.6, 1.0, 3.1416]
     size: 0.45
+    stand: false   # patient_a holds it (show_qr); world pose is only the starting point
     payload_file: data/examples/prescription.json
+  qr_prescription_2:   # the next patient's prescription (demo ending); parked in the walled-off west block
+    pose: [1.0, 15.0, 1.0, 3.1416]
+    size: 0.45
+    payload_file: data/examples/prescription_2.json
+    stand: false
   qr_bag:
     pose: [9.0, 19.88, 0.85, -1.5708]
     size: 0.35
@@ -121,3 +145,15 @@ public_furniture:
     uri: model://Chair/meshes/Chair.obj
     mesh_pose: [5.5, 11.58, 0, 0, 0, 1.5708]
     scale: [0.00817, 0.00817, 0.00817]
+# Demo ending (scenario_node): after the first delivery is closed and its appearance data deleted (mission
+# purge_after_return publishes idle/reset), a decor visitor walks up as the next patient holding the second
+# prescription QR, then steps back to the registration spot like patient_a (show_qr) for the new registration.
+next_patient:
+  model: decor_visitor_1
+  walk_in: [[1.0, 0.6], [2.35, 1.0], [2.35, 3.0]]
+  speed: 0.9
+  show_pose: [2.35, 3.0, 3.1416]
+  board: qr_prescription_2
+  board_ahead: 0.2
+  board_z: 1.0
+  register_pose: [3.7, 3.7, 3.1416]

@@ -3,12 +3,12 @@
     ros2 launch hospital_sim hospital.launch.py
     ros2 launch hospital_sim hospital.launch.py headless:=false   # GUI on a desktop session
     ros2 launch hospital_sim hospital.launch.py layout:=hospital_lobby_layout.yaml
-    ros2 launch hospital_sim hospital.launch.py robot:=turtlebot4
+    ros2 launch hospital_sim hospital.launch.py robot:=delivery_bot   # previous default robot
 
 ``layout`` is a file name in share/hospital_sim/config/ (default hospital_layout.yaml);
 the world, robot spawn pose and scenario all come from it.
 
-``robot`` is a key of config/robots.yaml (default delivery_bot, or turtlebot4). It picks the
+``robot`` is a key of config/robots.yaml (default turtlebot4_mast, or turtlebot4 / delivery_bot). It picks the
 model, the bridge file and the static sensor TFs. ROS topic names do not change with the robot.
 
 Gazebo runs with LIBGL_ALWAYS_SOFTWARE=1 (server GPU G210/nouveau, AGENTS.md).
@@ -65,10 +65,24 @@ def generate_launch_description():
                               description="mission state that starts the walkers (to_waiting_room: same encounter every run)"),
         DeclareLaunchArgument("layout", default_value="hospital_layout.yaml",
                               description="layout file in share/hospital_sim/config/"),
-        DeclareLaunchArgument("robot", default_value="delivery_bot", choices=["delivery_bot", "turtlebot4"],
+        DeclareLaunchArgument("robot", default_value="turtlebot4_mast", choices=["turtlebot4_mast", "turtlebot4", "delivery_bot"],
                               description="robot profile in share/hospital_sim/config/robots.yaml"),
         OpaqueFunction(function=_launch_setup),
     ])
+
+
+GUI_FOLLOW = r"""
+for _ in $(seq 1 60); do
+  if gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --timeout 2000 \
+       --req "data: \"$1\"" 2>/dev/null | grep -q true; then
+    gz service -s /gui/follow/offset --reqtype gz.msgs.Vector3d --reptype gz.msgs.Boolean --timeout 2000 \
+       --req "x: -3.0, y: 0.0, z: 2.5" > /dev/null 2>&1
+    echo "gui_follow: following $1"; exit 0
+  fi
+  sleep 2
+done
+echo "gui_follow: /gui/follow not available"
+"""
 
 
 def _launch_setup(context):
@@ -108,6 +122,9 @@ def _launch_setup(context):
              arguments=["-world", layout["world_name"], "-name", robot["model"],
                         "-file", os.path.join(share, "models", robot["model"], "model.sdf"),
                         "-x", str(sx), "-y", str(sy), "-z", "0.01", "-Y", str(syaw)]),
+        # GUI only: the Gazebo view follows the robot (CameraTracking /gui/follow), behind and above it.
+        ExecuteProcess(cmd=["bash", "-c", GUI_FOLLOW, "_", robot["model"]], output="screen",
+                       condition=UnlessCondition(headless)),
         Node(package="ros_gz_bridge", executable="parameter_bridge", name="hospital_bridge", output="screen",
              parameters=[{"config_file": os.path.join(share, "config", robot["bridge"]), **sim_time}]),
 

@@ -1543,3 +1543,146 @@ main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인�
   - `prep_timeout`: `failed preparation_timeout` + 복귀 succeeded 54.6 s(0.091 m). 이 실행은 planner_server change_state 응답 유실로 감시 노드가 1회 개입해 Nav2 대기 19.0 s. `--parse-only ... --expect-return` 종료 코드 0, `--expect done` 1. `results/demo/20261203-234714`.
   - `late_nav2`: 주입 reset·direct-up 모두 exit=0, Nav2 대기 16.0 s, `done` + 복귀 succeeded 36.8 s(0.094 m). `results/demo/20261203-235121`.
   - 세 실행 모두 `return_home -> home (x, y)`와 `Begin navigating ... to (x, y)` 좌표 표기가 같아 복귀 결과가 `no_result` 없이 읽혔다.
+
+## 기본 로봇 TurtleBot 4 전환과 TB4 시연 구성 검증 — 2026-12-06~07
+
+사용자 결정으로 로봇을 TurtleBot 4로 고정했다. 이전 리허설 5회(2026-12-03)와 하네스 판정 보강 확인은 모두 `delivery_bot`이었으므로 같은 항목을 TB4로 다시 확인했다. 브랜치 `claude/project-thread-0b8ld8`(main 3ef851a + 1ce3847), 서버 `~/Robot_Project-pr60`, `colcon build --symlink-install`, `systemd-inhibit` + 분리 백그라운드, 한 번에 1회.
+
+**바꾼 것 (1ce3847)**: `hospital.launch.py`·`nav2.launch.py`·`delivery_demo.launch.py`의 `robot` 기본값을 `turtlebot4`로(choices 순서도 turtlebot4 먼저), `robots.yaml`에서 turtlebot4를 맨 앞에, `test_robots.py`의 기본 로봇 확인, README·`hospital_sim/README.md`·주석 예시. `delivery_bot`은 `robot:=delivery_bot`으로 남는다. 서버에서 `ros2 launch ... --show-args` 세 파일 모두 `(default: 'turtlebot4')`.
+
+**빌드·테스트**: colcon build 6개 패키지 오류 0. pytest delivery_mission 54, hospital_sim 57 passed·2 skipped, patient_perception 30, target_navigation 18, `scripts/sim` 18 passed(이전과 같은 177개).
+
+**TB4 확인 근거**: 아래 모든 실행의 `launch.log`에 `/model/turtlebot4/tf` 브리지 줄이 1개, `delivery_bot` 줄 0개. 23:51·23:57 두 회는 `robot:=turtlebot4`를 붙였고, 01:02 이후 8회는 `robot:=` 없이 바뀐 기본값으로 떴다(`env.txt`의 args).
+
+**시연 구성** `walk_mppi`(MPPI, 행인, 장식 인물) + `layout:=hospital_lobby_layout.yaml llm:=true screen:=true`
+
+| 실행 | robot 인자 | 결과 | 미션 | 처방/봉투 QR | 등록 전신 검사 | obs_1 HOLD 최고 | MATCH(+재확인) | 안내 출처(지연) | 행인 최소 / 멈춤 | 회복 | 복귀 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 20261206-235159 | turtlebot4 | done | 186.9 s | 1/1, 1/1 | 발 -0.04, 위 1.74 m ok | 0.210 | 0.788, 0.818 | llm (11.61 s) | 0.77 m / 1.4 s | 0 | 53.1 s, 0.085 m |
+| 20261206-235712 | turtlebot4 | done | 186.7 s | 1/1, 1/1 | 같음 | 0.210 | 0.786, 0.816 | llm (7.46 s) | 0.76 m / 1.3 s | 0 | 53.0 s, 0.171 m |
+| 20261207-010259 | 없음(기본) | done | 187.4 s | 1/1, 1/1 | 같음 | 0.207 | 0.786, 0.818 | llm (4.54 s) | 0.77 m / 1.1 s | 0 | 53.2 s, 0.113 m |
+| 20261207-010811 | 없음(기본) | done | 186.7 s | 1/1, 1/1 | 같음 | 0.209 | 0.800, 0.819 | llm (13.07 s) | 0.63 m / 4.1 s | 0 | 52.8 s, 0.093 m |
+| 20261207-011322 | 없음(기본) | done | 185.8 s | 1/1, 1/1 | 같음 | 0.208 | 0.783, 0.815 | llm (11.80 s) | 0.76 m / 1.2 s | 0 | 53.5 s, 0.107 m |
+
+- 5/5 `done virtual_handover`, 미션 185.8–187.4 s(`delivery_bot` 리허설 185.0–186.6 s), 복귀 5/5, `partial_body` 거부 0, `locate` 10/10 ok, Failed to make progress 0, Nav2 회복 동작 0, change_state 응답 유실 0.
+- 재식별: MATCH 0.783–0.819로 `delivery_bot`(0.828–0.836)보다 낮고 기준 0.76과의 차이가 최소 0.023이다. 방해 인물 HOLD 최고 0.207–0.210(`delivery_bot` 0.182–0.188). 대상과 방해 인물 사이 간격은 0.57 이상.
+- LLM: Gemini 3 Flash 5/5 `source=llm`(지연 4.5–13.1 s), `guidance shown ... source=llm` 5/5.
+- 로봇 화면: `localhost:8090/state.json`을 2초마다 기록(`results/tb4/screen_poll_20261207.jsonl`, 01:02 이후 3회와 아래 예외 시나리오 3회). 배송 실행마다 대기 중 → 약국으로 이동 → 대기실로 이동 → 환자 찾는 중 → 환자에게 이동 → 약 전달(안내 llm) → 전달 완료 순서로 바뀌었다. 약 전달 화면은 약 10 s(`handover_wait_s`) 유지.
+- 종료: 5회 모두 Traceback 0, 'process has died'는 gz sim −11 1줄뿐(이전과 같은 종료 단계 문제).
+- 로그 하나씩 확인: 약 봉투 대조 `virtual_pharmacy: bag check <id>: ok` 5/5. `locate` 위치 (5.35–5.47, 10.76–10.85)로 모두 환자 A 좌석 (5.5, 11.0) 근처(방해 인물은 1.5·3.5 m 좌석). 등록 때 `body_check_unavailable` 0회. DB `deliveries` 상태 `done`, 특징 버전 `hsv-hist/0743ccf4d392`(12/3 `delivery_bot` 리허설과 같음), 이벤트 순서 registered → … → handover → done 5회 같음. 안내 문장(`data/runtime/guidance/<id>.json`)의 약 이름·용량·횟수·시점·기간이 `data/examples/records/MOCK-RX-001.json`(모의항생제A 500mg, 1캡슐, 1일 3회, 식후 30분, 5일)과 맞고 `rejected_text` 없음.
+- [ERROR] 줄: 5회 모두 gz sim −11 1줄. [WARN] 줄: controller_server 시작 시 설정 안내 3줄(verbose 없음, goal/progress checker 기본값)과 1회의 'Control loop missed its desired rate' 1줄뿐.
+
+**예외 시나리오** (같은 extra, robot 인자 없음)
+
+| 시나리오 | 실행 | 결과 | 주입 exit | Nav2 대기 | 복귀 | 판정 |
+|---|---|---|---|---|---|---|
+| prep_timeout | 20261207-011832 | failed preparation_timeout (113.3 s) | — | 0 s | 85.3 s, 0.128 m | 통과 |
+| late_nav2 | 20261207-012301 | done | pre 1, post 1 | 0 s | 52.7 s | 판정 불가(아래) |
+| late_nav2 | 20261207-013452 | done (200.0 s) | 0, 0 | 13.0 s | 52.9 s, 0.091 m | 통과 |
+| late_nav2 | 20261207-014020 | done (199.9 s) | 0, 0 | 12.0 s | 53.4 s, 0.130 m | 통과 |
+| late_nav2_nosettle | 20261207-012843 | done (199.9 s) | 0, 0 | 12.0 s | 52.5 s, 0.068 m | 통과 |
+
+- prep_timeout 화면 기록: 약국으로 이동 → 조제 대기 → 전달 실패. 복귀 85.3 s는 로비 약국(9.0, 18.8)에서 출발점까지라 길다(가는 길 82 s와 비슷). 12/3 `delivery_bot` 54.6 s는 소형 월드였다.
+- late_nav2 첫 회: 기동 중 amcl·planner_server의 change_state 응답이 유실돼 lifecycle_manager_navigation이 응답하지 않았고, 주입 `reset`이 30 s 시간 초과(exit 1)로 실패했다. 감시 노드가 Nav2를 켜서 배송은 끝났지만 주입이 적용되지 않아 하네스가 기대와 다름으로 셌다. 같은 시나리오를 2회 다시 돌려 2/2 통과. 이번 TB4 11회 중 응답 유실은 2회(이 실행과 아래 무효 실행)다.
+- 예외 시나리오 4회 모두 안내 `source=llm`, Traceback 0. [ERROR] 줄: late_nav2_nosettle의 'Initial robot pose is not available'과 좌표 변환 외삽 1줄(이 시나리오가 일부러 만드는 상황, 주행 재시도로 완료), late_nav2 첫 회의 'Unable to start transition'(이미 켜진 노드에 주입한 direct-up), 나머지는 gz sim −11뿐. 약 봉투 대조는 배송 4회 모두 ok, prep_timeout은 조제 전에 끝나 봉투 단계 없음.
+
+**무효로 뺀 실행**
+
+- `20261206-234714`(TB4, done 205.6 s): 실행 중 내가 `run_delivery_demo.sh` 주석을 고쳐 bash가 103번째 줄에서 문법 오류를 내고 정리 트랩이 복귀 9.8 s 만에 launch를 끝냈다(`harness.out`). 같은 시각 사용자가 띄운 `delivery_bot` 실행(`20261206-234440`, `headless:=false`, 도메인 0)이 8090 포트를 쓰고 있어 이 실행의 robot_screen_node가 시작 직후 죽었다. map_server change_state 응답 유실로 감시 노드 개입 1회.
+
+**미확인**
+
+- Gazebo 화면(`headless:=false`)과 화면 녹화를 함께 켠 TB4 실행 시간. 위 결과는 모두 headless다.
+- MATCH 여유(최소 0.023)가 다른 조명·각도에서 유지되는지.
+
+- 원본: 하네스 `~/Robot_Project-pr60/results/demo/20261206-234714/`, `20261207-010259/`, `20261207-011832/`, `20261207-013452/`(runs.csv, summary.md), 하네스 로그 `~/Robot_Project-pr60/results/tb4/`(`harness_20261206.log`, `batch2_20261207.log`, `batch3_late_nav2_20261207.log`, `screen_poll_20261207.jsonl`), 실행 폴더 `~/Robot_Project-pr60/data/runtime/demo/<실행>/`(launch.log, status.log, summary.txt, env.txt, hook.log).
+
+## Gazebo 화면 측정, Chrome 서버 정지, 시연 화면 보완과 구성 통일 — 2026-12-07 새벽
+
+브랜치 `claude/project-thread-0b8ld8`, 서버 `~/Robot_Project-pr60`. 모두 TurtleBot 4.
+
+**Gazebo 화면을 켠 측정** (`headless:=false` + RViz, 브라우저·화면 녹화 없음, 02:35–02:51): `walk_mppi` 로비 `llm:=true screen:=true` 3/3 `done`, 미션 186.8 / 187.6 / 187.4 s(headless 5회 185.8–187.4 s), 복귀 3/3(52.9–53.7 s), 안내 3/3 `source=llm`, MATCH 0.785–0.821, 회복 0, Traceback 0, 감시 노드 개입 0. 부하(loadavg 1분) 최대 26.3(32코어). 원본 `results/demo/20261207-023529/`, 실행 `data/runtime/demo/20261207-{023529,024043,024557}`, 부하 `results/tb4/gui/loadavg_*0235*.txt`.
+
+**Chrome이 서버를 두 번 멈춤** (원인 확인, 사용 중단)
+
+- 02:20(재부팅 02:22): 로봇 화면용 `google-chrome --app=http://localhost:8090`가 뜬 직후 커널 `nouveau ... gr: TRAP_CCACHE [FAULT] ... ch 9 [chrome[34310]]`, `chrome failed to idle channel`, PGRAPH TLB flush timeout이 이어지고 시스템이 멈췄다.
+- 02:25(재부팅 02:30): `--disable-gpu`와 `LIBGL_ALWAYS_SOFTWARE=1`을 줘도 같은 오류(`chrome[4892]`). 두 번 모두 오류를 낸 프로세스는 Chrome뿐이고 Gazebo·RViz·GNOME 화면 녹화(D-Bus `ScreencastArea`)는 그 전 50 s 동안 오류가 없었다.
+- 원본 `results/tb4/gui/crash_20261207-0219/`, `crash_20261207-0224/`(kernel_nouveau.txt 등). 이 서버(G210, nouveau)에서는 Chrome을 쓰지 않는다. 화면 녹화는 사용자 요청으로 하지 않았다.
+- Firefox(snap 147, 전용 프로필 `~/firefox-robot-screen`, `gfx.webrender.software`·`layers.acceleration.disabled`·`webgl.disabled`): 03:06부터 켜 두는 동안 nouveau 오류 0건(확인 계속). 이 세션(Claude 앱 AppArmor 제약)에서는 snap Firefox에 신호를 보낼 수 없어(`kill` 허가 거부) 오류 감시 후 강제 종료는 사용자가 직접 실행할 때만 동작한다.
+
+**시연 화면 보완** (사용자 요청)
+
+- 환자 A 걷기: `scenario_node`가 layout `seat_walk`가 있으면 등록 뒤 접수대 → 로비 → 복도 → 대기실 문 → 의자까지 sim 시간 0.9 m/s로 걷고 의자 앞에 서서 멈춘다(로봇이 앞 0.8 m 안이면 기다림). 첫 실행 14.5 s 걸어 도착, 멈춤 0 s, 배송 `done` 190.2 s, MATCH 0.800/0.819(`data/runtime/demo/20261207-025645`).
+- 시연용 RViz `hospital_bringup/rviz/demo.rviz`, `delivery_demo.launch.py rviz:=true`: 지도, AMCL 화살표, footprint, 전역·지역 경로, costmap, 라이다, 로봇 카메라, `/perception/debug_image`, MPPI 후보·최적 궤적(`nav2_extra:=nav2_mppi_visualize.yaml`, `/trajectories`). 소프트웨어 GL에서 RViz가 `indexed_8bit_image` 셰이더 링크 경고 1줄을 낸다(`MESA_GL_VERSION_OVERRIDE`로도 같음). 지도가 실제로 그려지는지는 화면으로 확인하지 못했다.
+- Gazebo 화면이 로봇을 따라감: `headless:=false`이면 `/gui/follow`(+ offset −3, 0, 2.5). 로그 `gui_follow: following turtlebot4`.
+- TB4 겉모습: 기둥·상판·약 보관함을 `visibility_flags`로 센서에서 빼려 했지만 rgbd_camera는 `visibility_mask`를 적용하지 않았다(출발점 RGB에서 상판이 화면 위쪽을 가림, `results/tb4/vis/compare.png`). 카메라 근평면(0.1 m) 뒤(x ≤ −0.07)로 기둥 2개와 약 보관함(높이 약 0.56 m)을 옮기고 다시 비교: 깊이 동일, RGB는 48만 화소 중 7화소만 최대 6/255 차이, 라이다 차이는 같은 모델 두 실행 사이와 같은 잡음 수준(`results/tb4/vis/{before,after2,after2b}`).
+- 환자용 로봇 화면(`robot_screen_node`): 6단계 진행 표시, 상태별 환자 문구(가린 이름 "김*록님"), 등록 프레임에서 자른 옷차림 사진(DB `appearance_path`), 약 전달 때 약사 확인 기록(`records`)의 약·1회량·횟수·시점·기간 카드와 안내 문장. 내부 용어(LLM, 점수, 배송 번호)는 화면에 없다. 실제 배송 기록으로 그린 스크린샷 `results/tb4/ui/ui_*.png`(Firefox headless, nouveau 오류 0).
+
+**시연 구성 통일**: `scripts/sim/demo_args.txt` 한 곳(robot turtlebot4, 로비, MPPI + 궤적 표시, 행인·장식, LLM, 로봇 화면 노드, Gazebo 화면, RViz). `scripts/sim/run_demo.sh`가 절전 방지로 1회 실행하고 50 s 뒤 `open_robot_screen.sh`(Firefox)를 연다. `demo_harness.py`의 모든 시나리오가 이 목록에서 시작하고 시나리오·`--extra`가 같은 키를 덮어쓴다(`--no-demo-base`면 이전 기본값). 이 구성으로 시연 5회 + prep_timeout + late_nav2 2회 + late_nav2_nosettle 검증을 03:15에 시작했다(결과는 다음 기록).
+
+**미확인**: RViz 지도·costmap이 소프트웨어 GL에서 실제로 보이는지(사용자 화면 확인 필요), Firefox 장시간 안정성, 통일 구성 반복 결과.
+
+## 공식 검증: TB4 + 기둥 통일 시나리오, MPPI vs RPP 각 20회 — 2026-12-07
+
+브랜치 `claude/project-thread-0b8ld8`, 서버 `~/Robot_Project-pr60`. 모든 회차는 `scripts/sim/demo_args.txt`의 같은 시나리오를 썼다(로봇 `turtlebot4_mast`, 로비, 행인·장식 인물, LLM 안내, 로봇 화면, Gazebo·RViz 화면, 환자 A QR 보여 주기 → 물러서기 → 등록 → 대기실까지 걷기, 복귀 뒤 A 외형 삭제와 다음 환자 B의 QR·등록). 차이는 제어기뿐이다. MPPI는 `controller:=mppi nav2_extra:=nav2_mppi_visualize.yaml`, RPP는 `controller:=rpp`로 돌렸다.
+
+**실행 이력**: MPPI 20회와 예외 4회는 04:11–06:50에 끝났다. 처음 RPP 20회는 빈 인자 `nav2_extra:=`를 ros2 launch가 거부해 모두 기동 중 종료됐다(무효, `results/demo/official_20261207/rpp_failed_launch/`). 3950543로 고친 뒤 08:26에 다시 돌렸다. 08:38에 서버가 멈춰 재부팅됐다(커널 `nouveau ... TRAP_MP_EXEC ... gnome-shell`; Gazebo·RViz·Firefox 화면 실행 중 스크린샷 작업이 겹친 때). 그래서 08:48부터 3~20회를 이어서 돌렸다. RPP 5회차(09:11)부터는 배송 초기화 뒤 행인을 멈추는 수정(6e23231)과 화면 문구 수정이 들어갔다. 이 둘은 배송이 끝난 뒤에만 영향을 준다.
+
+| 항목 | MPPI (20) | RPP (20) | Mann–Whitney p |
+|---|---|---|---|
+| 배송 `done` | 20/20 | 20/20 | |
+| 미션 시간 s | 191.7–209.7, 중앙 193.2 | 193.7–214.8, 중앙 195.7 | 0.0002 |
+| 복귀(summary.txt) | 20/20, 52.7–116.5 s, 중앙 53.3 | 20/20, 53.4–61.1 s, 중앙 53.9 | <0.0001 |
+| 복귀 위치 오차 m | 0.04–0.16, 중앙 0.11 | 0.06–0.17, 중앙 0.12 | |
+| 행인 최소 거리 m (중심 간) | 0.55–0.79, 중앙 0.77 | 0.39–0.69, 중앙 0.48 | <0.0001 |
+| 행인 멈춤 s | 0–4.9, 중앙 1.35 | 2.4–7.6, 중앙 5.1 | <0.0001 |
+| Nav2 회복 동작 / 진행 실패 | 0 / 4 (1회차, 복귀 116.5 s) | 0 / 0 | |
+| change_state 응답 유실 | 1회 | 1회 | |
+| MATCH | 0.82–0.84 (n=42) | 0.83–0.84 (n=41) | |
+| 첫 HOLD 최고(다른 사람) | 0.18–0.19 | 0.18–0.20 | |
+| 환자 A 위치 추정 오차 최대 m | 0.20–0.26 | 0.20–0.25 | |
+| 처방 QR 첫 시도 / 봉투 대조 / 전신 등록 | 20 / 20 / 20 | 20 / 20 / 20 | |
+| 안내 출처 | llm 2, 기본 18 | llm 1, 기본 19 | |
+| A 외형 삭제 | 20/20 | 20/20 | |
+| 다음 환자 B 등록 | 18/20 | 15/20 | |
+| Traceback / 미션 중 프로세스 종료 | 0 / 0 | 0 / 0 | |
+
+- 둘 다 배송 20/20, 맞는 환자 20/20이다. 재식별 점수는 제어기와 관계없이 같았다(MATCH 0.82–0.84, 다른 사람 0.18–0.20, 기준 0.76).
+- MPPI가 미션이 중앙값 약 2.5 s 짧고, 행인과의 최소 거리가 크다(중앙 0.77 m vs 0.48 m). 행인은 로봇이 앞 0.8 m 안이면 멈추게 돼 있는데, 그 멈춤 시간도 MPPI가 짧다(1.35 s vs 5.1 s). RPP는 경로를 그대로 따라가면서 행인 쪽으로 더 다가가고, 행인이 비켜 서서 기다리는 시간이 길다.
+- MPPI는 1회 복귀 중 진행 실패 4번 끝에 116.5 s로 돌아왔다(`data/runtime/demo/20261207-045952`). RPP는 진행 실패가 0이다.
+- 안내가 대부분 기본 안내문인 것은 Gemini 무료 등급 일일 한도(HTTP 429) 때문이다. 대체 동작은 정상이었다.
+- 다음 환자 B 등록 실패 8회 중 7회는 `multiple_people`(배송이 끝난 뒤에도 행인이 걸어 B 등록 화면에 두 사람)였다. 6e23231 반영 뒤 RPP 14회에서는 13/14가 성공했고, 남은 1회는 `partial_body`(발 0.35 m)였다(`20261207-091653`).
+- RViz 비정상 종료(−6/−11)는 16회 있었지만 모두 launch 종료 신호 뒤였다(배송 중 0). gz sim −11과 같은 종료 단계 문제다.
+- 하네스 runs.csv의 복귀 열은 B가 실패한 회차에서 B 미션의 복귀(0.1 s)를 잡는다. 위 표의 복귀는 B 장면 전에 쓰는 `summary.txt`의 `== 복귀` 줄로 다시 셌다.
+- 원본: `results/demo/official_20261207/{mppi_01..20,rpp_01..20,exc_1,exc_2}/runs.csv`, 회차별 표·요약 `results/tb4/official_analysis.txt`(`results/tb4/tools/analyze_official.py`), 실행 폴더 `data/runtime/demo/20261207-0{41221..62210}`(MPPI·예외), `20261207-{082623..102533}`(RPP).
+
+**예외 시나리오** (같은 시나리오): prep_timeout `failed preparation_timeout` + 복귀 85.9 s, late_nav2 2/2 `done`(Nav2 대기 ≥ 2 s), late_nav2_nosettle `done`. 4/4 기대대로 끝났다(`exc_1`, `exc_2`). 이 4회의 B 등록은 1/4였고, 행인 멈춤 수정 전이었다.
+
+## 시연 RViz 표시 추가와 새 로봇 화면 최종 확인 — 2026-12-07 오전
+
+**RViz 추가(349be17)**: `demo_markers_node`(rviz:=true일 때 실행)가 배치 파일 `locations`의 장소 핀·이름표, 로봇 옆 임무 상태 글자, 동쪽 빈 구역(14.75, 12.0)의 배송 번호·상태 배너를 `/demo/markers`로 낸다. `appearance_node`는 find_target마다 후보 전원을 depth+TF로 위치 계산해 `/perception/reid_markers`에 표시한다(초록 = MATCH 대상, 회색 = 다른 사람, 점수). 판정 뒤에 하는 표시 전용이다. `demo.rviz`에 AMCL 입자 구름(`nav2_rviz_plugins/ParticleCloud`, `/particle_cloud`)과 두 MarkerArray를 넣었다. RViz 글꼴에 한글 글리프가 없어 표시 글자는 영어다. 단위 테스트 4개 추가, 패키지 테스트 delivery_mission 64·patient_perception 30·hospital_sim 66(+2 skip)·target_navigation 18 통과.
+
+**확인 실행 1(TB4 + 기둥, MPPI, 시연 구성, `data/runtime/demo/20261207-103654`)**: done, 복귀 succeeded 53.4 s, 목표까지 0.019 m. `ros2 topic echo`(도메인 177)로 본 값: `/demo/markers`에 장소 이름 6개(Reception (home), Pharmacy, Waiting room entrance, Viewpoint 1–3)와 상태 글자(to_pharmacy → to_waiting_room → search_move 순서로 갱신), `/particle_cloud` 입자 611개, `/perception/reid_markers`에 HOLD 때 회색 0.18–0.19, MATCH 때 초록 "MATCH 0.83"과 회색 0.17. 표시 위치는 (5.30, 10.85)·(3.36, 10.83)·(1.43, 10.82)로 좌석(5.5/3.5/1.5, 11.0) 앞이다. RViz 로그의 오류는 이전 실행에도 있던 `indexed_8bit_image.vert` 셰이더 1줄뿐이고 플러그인 적재 오류는 없었다. 화면 캡처는 GUI 실행과 겹치면 서버가 멈춘 적이 있어 하지 않았다.
+
+**새 로봇 화면(PR 62, 7b75aaf) 병합(2c5f669)** 뒤 확인 실행 2(같은 구성, `data/runtime/demo/20261207-104327`): done, MATCH 0.824·0.836, 다른 사람 HOLD 0.175–0.176, 복귀 succeeded 53.3 s, 목표까지 0.125 m, 다음 환자 등록 완료(이전 외형 폴더 삭제 뒤 0개), Traceback 0. 안내는 Gemini 일일 한도로 기본 안내문(source=template)이었다. 이번 회차는 전신 등록이 첫 확인 실행보다 14 s 늦었다: 등록 시도 9번이 `body_check_unavailable:tf_unavailable:"map" ... does not exist`, 1번이 TF 과거 외삽으로 미뤄진 뒤 성공했다(launch.log). 시작 시점에 AMCL의 map TF가 아직 없었던 것으로, 미션은 설계대로 다시 관찰했다. 화면 문구(맞이 "다음 분, 어서 오세요", 완료 "{n}, 약 잘 챙겨 드시고 안녕히 가세요", 완료 화면 복약 카드 없음)는 병합 뒤 `robot_screen_node.py`에서 그대로임을 확인했다.
+
+## 로봇 화면 UI/UX 5가지(PR 63) 반영 확인 — 2026-12-07 오전
+
+PR 63(6e2d66b, 거리별 화면·본인 확인·한 장에 하나씩·상태 색·신뢰 표시, 시연 구성 `handover_wait_s` 10 → 22 s)을 시연 브랜치에 반영했다(fast-forward). delivery_mission 테스트 69개 통과.
+
+**확인 실행(TB4 + 기둥, MPPI, 시연 구성, `data/runtime/demo/20261207-112321`)**: done, MATCH 0.825·0.835, handover 22 s(전이 1796610445 → 완료 1796610467), 복귀 succeeded 52.8 s, 목표까지 0.120 m, 다음 환자 등록 완료(이전 외형 폴더 삭제 뒤 0개), Traceback 0, robot_screen WARN/ERROR 0. 22 s 약 전달로 하네스 판정(`expect_reason virtual_handover`, TIMEOUT 900 s)은 바뀌지 않았다.
+
+**서버 Firefox 모습**: 시뮬레이션을 끈 뒤 robot_screen_node만 포트 8095(도메인 199)로 띄우고, 직전 실행 DB(`20261207-104327`, 두 번째 환자 MOCK-RX-002)를 상태별로 넣어 headless Firefox로 1280×800 캡처했다(`results/tb4/ui/shoot_screen63.py`, `results/tb4/ui/shots_pr63/`, 15장). 이동 화면 파랑 바탕, 본인 확인(옷차림 사진, 네/아니요, 자동 넘김 안내), 약 봉투, 한 장에 하나("2 / 3 7일 동안 드세요"), "다 이해하셨나요? [확인]", 초기화 뒤 "다음 분, 어서 오세요"와 "이전 분 옷차림 자료 삭제 완료"가 의도대로 보였다. 약 전달 장면 전환은 서버 경과 시간(`elapsed`)으로 정해져 새로고침해도 같은 장면이다. 효과음·한국어 음성(`?sound=1`, `?tts=1`)은 확인하지 않았다.
+
+## 시연 RViz 네 묶음 정리(SLAM, Navigation, Perception, Decision) — 2026-12-07 낮
+
+사용자 요청으로 장소 이름표·임무 상태 글자를 빼고 시연 RViz를 네 묶음으로 나눴다. SLAM(지도, 라이다, AMCL 위치·입자), Navigation(전역 경로, 전역·지역 costmap, 지역 경로, MPPI 궤적), Perception(YOLO 상자 화면, 로봇 카메라, 간추린 RGB-D 점구름), Decision(환자 후보 표시, 처방 QR·봉투 QR·재식별 판정 글). 점구름은 서버가 CPU·소프트웨어 렌더링뿐이라 전체 640×480·10 Hz 대신 `depth_cloud_node`가 6픽셀마다·2 Hz로 줄여 낸다(`/camera/points_preview`). 판정 글은 `demo_markers_node`가 `/delivery/status`와 appearance_node의 `/perception/reid_decision`(표시 전용 JSON)으로 만든다. 측면 재관찰은 시연 구성에 없어 표시하지 않는다. 테스트 delivery_mission 69, patient_perception 32 통과.
+
+**확인 실행(TB4 + 기둥, MPPI, 시연 구성, `data/runtime/demo/20261207-115808`)**: done, MATCH 0.833(margin 0.671), 복귀 succeeded 52.5 s, 목표까지 0.091 m, 다음 환자 등록 완료, Traceback 0. `ros2 topic hz`(도메인 182)로 점구름 평균 1.898 Hz, 한 장 5557점. to_pharmacy → handover 175 s로 직전 실행(`20261207-104327`, 175 s)과 같아 점구름·판정 글로 느려지지 않았다. RViz 오류는 이전과 같은 셰이더 1줄뿐이다. 판정 글은 실행 중 22번 발행을 확인했고, 글 내용은 실행 뒤 노드만 따로 띄워 상태·판정을 넣어 "Prescription QR: verified / Bag QR: matches prescription / Re-ID: 2 candidate(s) -> MATCH 0.83, margin 0.67"로 확인했다. GUI 실행 중 화면 캡처는 서버 정지 위험 때문에 하지 않았다.
+
+## 로봇 화면 디자인 틀(PR 64), 처음 화면 복귀, 음성 안내, 디자인 파일 분리 — 2026-12-07 낮
+
+- **PR 64 병합(c7a0293)**: Pretendard(저장소 동봉, SIL OFL), 흰 바탕·민트·파스텔 블루, 둥근 카드. 글꼴 4개가 `share/delivery_mission/fonts`에 설치되고 `/fonts/Pretendard-Bold.subset.woff2`가 200 font/woff2(270784 B)로 나갔다. 서버 headless Firefox 캡처 `results/tb4/ui/shots_pr64/`. 확인 실행 `data/runtime/demo/20261207-121318`: done, 복귀 0.098 m, 다음 환자 등록 완료, Traceback 0.
+- **처음 화면 복귀·음성 안내(8fb791d)**: 초기화(idle/reset) 뒤 "다음 분, 어서 오세요" 대신 처음 "안녕하세요" 화면과 같게(사용자 요청). 음성 안내는 서버 Firefox(speech-dispatcher + espeak-ng)의 한국어 목소리 lang이 `ko`라 이름이 Korean인 목소리를 직접 고르게 했고, `open_robot_screen.sh`가 `?tts=1`로 연다. headless Firefox에서 목소리 목록에 Korean 계열이 보였고, 시험 문장이 `voice=Korean ko` → start → end로 끝났다(`~/ff-tts-test/speak.png`). 스피커로 실제 들리는지는 확인하지 못했다. 확인 실행 `20261207-122139`: done, MATCH 0.826/0.832, 복귀 0.113 m, 다음 환자 등록 완료, Traceback 0.
+- **디자인 파일 분리(747357b)**: 화면 HTML·CSS·JS를 `delivery_mission/web/`(index.html, style.css, app.js)로 옮기고 노드는 첫 상태(INIT)와 약 전달 장면 초(TIMING)만 채워 내보낸다(요청마다 파일을 읽음). 분리 전후 캡처 15장(`shots_pr64` vs `shots_split`) 차이는 0.01–0.94 %로 시계와 진행 막대 애니메이션 위치뿐이었고, 초기화 화면(2.34 %)은 의도한 변경이다. 테스트 71개 통과. 확인 실행 `20261207-123042`: done, MATCH 0.827/0.832, 복귀 0.119 m, 다음 환자 등록 완료, Traceback 0, robot_screen WARN/ERROR 0.
+- 캡처에서 진행 막대 로봇 표시가 왼쪽 끝에 보이는 장은 headless Firefox가 페이지를 연 직후(이동 애니메이션 전) 찍어서다.

@@ -11,6 +11,8 @@ is active (a new goal cancels the previous one), so Nav2 and the approach
 never command the base at the same time.
 """
 import math
+import os
+import shutil
 import time
 
 import rclpy
@@ -56,6 +58,8 @@ class MissionNode(Node):
         p("prep_timeout_s", 120.0)
         p("verify_standoff", 2.5)      # re-verify the target from here (whole person in view)
         p("handover_standoff", 1.0)    # then close in to here for the virtual handover
+        p("purge_after_return", False)  # after return home: delete the finished delivery's appearance data
+        p("register_delay_s", 0.0)    # wait after the QR read before registration (patient steps back)
         p("handover_wait_s", 10.0)   # time the "약 전달" screen + guidance stays up before done
         p("service_timeout_s", 10.0)
         p("nav2_ready_timeout_s", 120.0)  # wait this long for bt_navigator to be active per goal
@@ -78,6 +82,7 @@ class MissionNode(Node):
             search_rounds=self.get_parameter("search_rounds").value,
             observations_per_point=self.get_parameter("observations_per_point").value,
             prep_timeout_s=self.get_parameter("prep_timeout_s").value,
+            register_delay_s=float(self.get_parameter("register_delay_s").value),
             verify_standoff=self.get_parameter("verify_standoff").value,
             handover_standoff=self.get_parameter("handover_standoff").value,
         )
@@ -96,6 +101,7 @@ class MissionNode(Node):
         self._goal_result = None    # result future of the goal in goal_handle
         self._stopping = None       # result future of a goal we asked Nav2 to cancel
         self._latest_nav_tag = None  # newest Navigate command (also return_home in terminal states)
+        self._return_tag = None      # tag of the return_home goal (terminal states)
 
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.nav2_state = self.create_client(GetState, self.get_parameter("nav2_state_service").value)
@@ -331,6 +337,8 @@ class MissionNode(Node):
                 f"index={search.index} point={cmd.place} sim_s={self.get_clock().now().nanoseconds / 1e9:.3f}")
         tag = cmd.tag
         self._latest_nav_tag = tag
+        if cmd.purpose == "return_home":
+            self._return_tag = tag
         self.get_logger().info(f"nav#{tag} {cmd.purpose} -> {cmd.place or 'pose'} "
                                f"({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})"
                                + (f" after {cmd.delay_s:.1f} s" if cmd.delay_s > 0 else ""))
@@ -419,6 +427,27 @@ class MissionNode(Node):
         else:
             self._send_goal(tag, pose)
 
+    def _after_return(self):
+        """Back home after a finished delivery: delete its appearance reference (privacy) and show the reset."""
+        did = self.mission.delivery_id
+        if not did or not self.get_parameter("purge_after_return").value:
+            return
+        removed = ""
+        try:
+            path = self.store.get(did).appearance_path
+            if path and os.path.isdir(os.path.dirname(path)):
+                shutil.rmtree(os.path.dirname(path))
+                removed = os.path.dirname(path)
+            self.store.purge_appearance(did)
+        except (OSError, ValueError, KeyError) as exc:
+            self.get_logger().warn(f"reset {did}: {exc}")
+            return
+        self.get_logger().info(f"reset {did}: appearance data deleted ({removed or 'no files'}), ready for next")
+        msg = DeliveryStatus()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.delivery_id, msg.state, msg.reason = did, M.IDLE, "reset"
+        self.status_pub.publish(msg)
+
     def _send_goal(self, tag, pose):
         # Not mission.active_nav_tag: it is None in failed/cancelled, where return_home is sent.
         if self._latest_nav_tag != tag:
@@ -435,9 +464,12 @@ class MissionNode(Node):
             result = handle.get_result_async()
             if self.mission.active_nav_tag == tag or self._latest_nav_tag == tag:
                 self.goal_handle, self._goal_result = handle, result
-            result.add_done_callback(
-                lambda rf: self._run(self.mission.on_nav_result(
-                    tag, rf.result().status == GoalStatus.STATUS_SUCCEEDED, f"status={rf.result().status}")))
+            def on_result(rf):
+                ok = rf.result().status == GoalStatus.STATUS_SUCCEEDED
+                self._run(self.mission.on_nav_result(tag, ok, f"status={rf.result().status}"))
+                if tag == self._return_tag and self.mission.state in M.TERMINAL:
+                    self._after_return()
+            result.add_done_callback(on_result)
         send.add_done_callback(accepted)
 
 

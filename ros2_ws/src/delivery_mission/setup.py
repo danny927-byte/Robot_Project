@@ -13,6 +13,8 @@ setup(
         ("share/" + package_name, ["package.xml"]),
         ("share/" + package_name + "/config", glob("config/*.yaml")),
         ("share/" + package_name + "/launch", glob("launch/*.py")),
+        ("share/" + package_name + "/fonts", glob("fonts/*")),
+        ("share/" + package_name + "/web", glob("web/*")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -24,5 +26,6 @@ setup(
         "qr_scanner_node = delivery_mission.qr_scanner_node:main",
         "guidance_node = delivery_mission.guidance_node:main",
         "robot_screen_node = delivery_mission.robot_screen_node:main",
+        "demo_markers_node = delivery_mission.demo_markers_node:main",
     ]},
 )

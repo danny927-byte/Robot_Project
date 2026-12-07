@@ -25,3 +25,20 @@ def test_repeat_exit_code(tmp_path):
     assert H.exit_code([("normal", ok), ("prep_timeout", ok)], H.SCENARIOS) == 1
     assert H.exit_code([("late_nav2", ok)], H.SCENARIOS) == 1
     assert H.exit_code([], H.SCENARIOS) == 1
+
+
+
+def test_merge_later_overrides_same_key():
+    assert H.merge_args(["controller:=mppi", "llm:=true"], ("controller:=rpp",), ["x:=1"]) == \
+        ["controller:=rpp", "llm:=true", "x:=1"]
+
+
+def test_demo_args_file_is_the_unified_demo():
+    args = H.demo_args()
+    assert "robot:=turtlebot4_mast" in args and "controller:=mppi" in args
+    assert all(":=" in a for a in args)
+
+
+def test_merge_empty_value_removes_key():
+    assert H.merge_args(["controller:=mppi", "nav2_extra:=x.yaml"], ["controller:=rpp", "nav2_extra:="]) == \
+        ["controller:=rpp"]

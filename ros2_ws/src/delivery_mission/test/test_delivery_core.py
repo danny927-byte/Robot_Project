@@ -123,6 +123,15 @@ class StoreTests(unittest.TestCase):
     def tearDown(self):
         self.store.close()
 
+    def test_purge_appearance_after_terminal(self):
+        d = self.store.create(self.rx)
+        self.store.set_appearance(d.delivery_id, "ref/DLV-0/appearance.json", "hsv-hist/abc")
+        self.store.set_state(d.delivery_id, "done", "virtual_handover")
+        got = self.store.purge_appearance(d.delivery_id)
+        self.assertIsNone(got.appearance_path)
+        self.assertEqual((got.state, got.feature_version), ("done", "hsv-hist/abc"))
+        self.assertEqual([e.state for e in self.store.events(d.delivery_id)][-1], "appearance_purged")
+
     def test_create_and_events(self):
         d = self.store.create(self.rx)
         self.assertEqual((d.delivery_id, d.state, d.package_id), ("DLV-0", "registered", "MOCK-PK-001"))
@@ -192,6 +201,15 @@ class MissionTests(unittest.TestCase):
     def setUp(self):
         self.m = M.DeliveryMission(M.MissionConfig(observation_points=("o1", "o2"), search_rounds=1,
                                                    observations_per_point=2, prep_timeout_s=30))
+
+    def test_register_delay_step_back(self):
+        m = M.DeliveryMission(M.MissionConfig(observation_points=("o1",), register_delay_s=6.0))
+        m.start()
+        cmds = m.on_prescription("D1")
+        reg = [c for c in cmds if type(c).__name__ == "RegisterAppearance"][0]
+        persist = [c for c in cmds if type(c).__name__ == "Persist"][0]
+        self.assertEqual(reg.delay_s, 6.0)
+        self.assertEqual((persist.state, persist.reason), ("register_appearance", "step_back"))
 
     def _to_waiting_room(self):
         m = self.m

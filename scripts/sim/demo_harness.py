@@ -12,6 +12,11 @@ only its own process group cleaned up), so runs are sequential and comparable. R
 and ``summary.md`` (per scenario: expected outcome count, mission/return times, Nav2 start-up incidents,
 appearance scores, unexpected runs). ``--parse-only`` rebuilds the same tables from existing run
 directories without starting anything.
+
+Every scenario starts from the unified demo configuration in ``scripts/sim/demo_args.txt`` (TB4, lobby,
+MPPI with trajectory display, walkers + decor, LLM guidance, robot screen, Gazebo GUI, demo RViz);
+scenario arguments and ``--extra`` override the same keys. ``--no-demo-base`` runs the bare launch
+defaults instead (earlier measurements).
 """
 from __future__ import annotations
 
@@ -33,6 +38,7 @@ from demo_log_parse import Expectation, RunRecord, check_expectation, parse_run,
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN_SCRIPT = ROOT / "scripts/sim/run_delivery_demo.sh"
+DEMO_ARGS_FILE = ROOT / "scripts/sim/demo_args.txt"
 INJECT = f"python3 {shlex.quote(str(ROOT / 'scripts/sim/inject_nav2.py'))}"
 
 
@@ -56,7 +62,7 @@ class Scenario:
 LATE_NAV2_MIN_WAIT_S = 2.0
 
 SCENARIOS: Dict[str, Scenario] = {
-    "normal": Scenario("기본 설정(RPP, fixed 탐색) 전체 배송"),
+    "normal": Scenario("시연 구성 그대로 전체 배송 (--no-demo-base면 launch 기본값: RPP, fixed 탐색)"),
     "mppi": Scenario("MPPI 제어기 전체 배송", ("controller:=mppi",)),
     "dwb": Scenario("DWB 제어기 전체 배송", ("controller:=dwb",)),
     # Moving passers-by + static decor people (lobby layout walk/decor blocks): RPP vs MPPI. Use with --extra layout:=hospital_lobby_layout.yaml.
@@ -94,9 +100,31 @@ SCENARIOS: Dict[str, Scenario] = {
 }
 
 
-def run_once(name: str, scenario: Scenario, extra: List[str], env_over: Dict[str, str], log) -> RunRecord:
+def demo_args(path: Path = DEMO_ARGS_FILE) -> List[str]:
+    """Launch arguments of the unified demo configuration (one per line, # comments)."""
+    if not path.exists():
+        return []
+    return [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")]
+
+
+def merge_args(*groups) -> List[str]:
+    """key:=value lists merged left to right; a later group overrides the same key, order of first use kept.
+    ``key:=`` (empty value) removes the key: ros2 launch rejects empty values (2026-12-07, RPP runs died)."""
+    merged: Dict[str, str] = {}
+    for group in groups:
+        for arg in group:
+            key, sep, value = arg.partition(":=")
+            merged[key if sep else arg] = arg
+            if sep and value == "":
+                merged.pop(key)
+    return list(merged.values())
+
+
+def run_once(name: str, scenario: Scenario, extra: List[str], env_over: Dict[str, str], log,
+             base: Optional[List[str]] = None) -> RunRecord:
     env = dict(os.environ, **scenario.env, **env_over)
-    cmd = ["bash", str(RUN_SCRIPT), *scenario.launch_args, *extra]
+    cmd = ["bash", str(RUN_SCRIPT), *merge_args(base or [], scenario.launch_args, extra)]
     log(f"[{name}] {' '.join(shlex.quote(c) for c in cmd)}")
     t0 = time.monotonic()
     proc = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -149,6 +177,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--runs", type=int, default=1, help="runs per scenario")
     p.add_argument("--extra", action="append", default=[], help="extra launch argument, e.g. layout:=...")
     p.add_argument("--warmup", type=int, help="WARMUP for run_delivery_demo.sh (s)")
+    p.add_argument("--no-demo-base", action="store_true",
+                   help="do not start from scripts/sim/demo_args.txt (the unified demo configuration, default)")
     p.add_argument("--out", type=Path, help="output directory (default results/demo/<timestamp>)")
     p.add_argument("--list", action="store_true", help="list scenarios and exit")
     p.add_argument("--parse-only", nargs="+", type=Path, metavar="RUN_DIR", help="summarize existing run dirs")
@@ -189,13 +219,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         logf.flush()
 
     env_over = {"WARMUP": str(a.warmup)} if a.warmup else {}
+    if not a.no_demo_base:
+        env_over["NEXT_PATIENT"] = "1"   # demo ending: reset + next patient's QR after the return (run_delivery_demo.sh)
     rows: List[Tuple[str, RunRecord]] = []
-    log(f"out={out} scenarios={a.scenarios} runs={a.runs} extra={a.extra}")
+    base = [] if a.no_demo_base else demo_args()
+    log(f"out={out} scenarios={a.scenarios} runs={a.runs} base={base} extra={a.extra}")
     try:
         for name in a.scenarios:
             for i in range(a.runs):
                 log(f"[{name}] run {i + 1}/{a.runs}")
-                rows.append((name, run_once(name, SCENARIOS[name], a.extra, env_over, log)))
+                rows.append((name, run_once(name, SCENARIOS[name], a.extra, env_over, log, base)))
                 write_outputs(out, rows)   # keep partial results if the server dies mid-batch
     except KeyboardInterrupt:
         log("interrupted; partial results kept")
