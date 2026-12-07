@@ -1665,3 +1665,11 @@ main abfff73 기준 하네스 검토(Codex) 지적 4건을 코드에서 확인�
 **확인 실행 1(TB4 + 기둥, MPPI, 시연 구성, `data/runtime/demo/20261207-103654`)**: done, 복귀 succeeded 53.4 s, 목표까지 0.019 m. `ros2 topic echo`(도메인 177)로 본 값: `/demo/markers`에 장소 이름 6개(Reception (home), Pharmacy, Waiting room entrance, Viewpoint 1–3)와 상태 글자(to_pharmacy → to_waiting_room → search_move 순서로 갱신), `/particle_cloud` 입자 611개, `/perception/reid_markers`에 HOLD 때 회색 0.18–0.19, MATCH 때 초록 "MATCH 0.83"과 회색 0.17. 표시 위치는 (5.30, 10.85)·(3.36, 10.83)·(1.43, 10.82)로 좌석(5.5/3.5/1.5, 11.0) 앞이다. RViz 로그의 오류는 이전 실행에도 있던 `indexed_8bit_image.vert` 셰이더 1줄뿐이고 플러그인 적재 오류는 없었다. 화면 캡처는 GUI 실행과 겹치면 서버가 멈춘 적이 있어 하지 않았다.
 
 **새 로봇 화면(PR 62, 7b75aaf) 병합(2c5f669)** 뒤 확인 실행 2(같은 구성, `data/runtime/demo/20261207-104327`): done, MATCH 0.824·0.836, 다른 사람 HOLD 0.175–0.176, 복귀 succeeded 53.3 s, 목표까지 0.125 m, 다음 환자 등록 완료(이전 외형 폴더 삭제 뒤 0개), Traceback 0. 안내는 Gemini 일일 한도로 기본 안내문(source=template)이었다. 이번 회차는 전신 등록이 첫 확인 실행보다 14 s 늦었다: 등록 시도 9번이 `body_check_unavailable:tf_unavailable:"map" ... does not exist`, 1번이 TF 과거 외삽으로 미뤄진 뒤 성공했다(launch.log). 시작 시점에 AMCL의 map TF가 아직 없었던 것으로, 미션은 설계대로 다시 관찰했다. 화면 문구(맞이 "다음 분, 어서 오세요", 완료 "{n}, 약 잘 챙겨 드시고 안녕히 가세요", 완료 화면 복약 카드 없음)는 병합 뒤 `robot_screen_node.py`에서 그대로임을 확인했다.
+
+## 로봇 화면 UI/UX 5가지(PR 63) 반영 확인 — 2026-12-07 오전
+
+PR 63(6e2d66b, 거리별 화면·본인 확인·한 장에 하나씩·상태 색·신뢰 표시, 시연 구성 `handover_wait_s` 10 → 22 s)을 시연 브랜치에 반영했다(fast-forward). delivery_mission 테스트 69개 통과.
+
+**확인 실행(TB4 + 기둥, MPPI, 시연 구성, `data/runtime/demo/20261207-112321`)**: done, MATCH 0.825·0.835, handover 22 s(전이 1796610445 → 완료 1796610467), 복귀 succeeded 52.8 s, 목표까지 0.120 m, 다음 환자 등록 완료(이전 외형 폴더 삭제 뒤 0개), Traceback 0, robot_screen WARN/ERROR 0. 22 s 약 전달로 하네스 판정(`expect_reason virtual_handover`, TIMEOUT 900 s)은 바뀌지 않았다.
+
+**서버 Firefox 모습**: 시뮬레이션을 끈 뒤 robot_screen_node만 포트 8095(도메인 199)로 띄우고, 직전 실행 DB(`20261207-104327`, 두 번째 환자 MOCK-RX-002)를 상태별로 넣어 headless Firefox로 1280×800 캡처했다(`results/tb4/ui/shoot_screen63.py`, `results/tb4/ui/shots_pr63/`, 15장). 이동 화면 파랑 바탕, 본인 확인(옷차림 사진, 네/아니요, 자동 넘김 안내), 약 봉투, 한 장에 하나("2 / 3 7일 동안 드세요"), "다 이해하셨나요? [확인]", 초기화 뒤 "다음 분, 어서 오세요"와 "이전 분 옷차림 자료 삭제 완료"가 의도대로 보였다. 약 전달 장면 전환은 서버 경과 시간(`elapsed`)으로 정해져 새로고침해도 같은 장면이다. 효과음·한국어 음성(`?sound=1`, `?tts=1`)은 확인하지 않았다.
