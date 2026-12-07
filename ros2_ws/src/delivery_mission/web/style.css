@@ -1,0 +1,121 @@
+/* 로봇 화면 스타일. robot_screen_node가 /web/style.css로 내보낸다. */
+/* 디자인 토큰. 흰 바탕 + 소프트 민트 + 파스텔 블루, 글꼴은 저장소에 넣은 Pretendard(SIL OFL 1.1, fonts/).
+   상태 색: 파랑 이동, 노랑 기다림, 민트 완료, 빨강 문제. 서버 Firefox는 소프트웨어 렌더링이라 그림자는
+   옅은 것 하나만 쓰고 필터·블러·WebGL은 쓰지 않는다. */
+@font-face{font-family:"Pretendard";font-weight:400;font-display:swap;src:url(/fonts/Pretendard-Regular.subset.woff2) format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:600;font-display:swap;src:url(/fonts/Pretendard-SemiBold.subset.woff2) format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:700;font-display:swap;src:url(/fonts/Pretendard-Bold.subset.woff2) format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:800;font-display:swap;src:url(/fonts/Pretendard-ExtraBold.subset.woff2) format("woff2")}
+:root{
+--bg:#F5F8FA;--card:#FFFFFF;--line:#E5EAEE;--ink:#191F28;--sub:#6B7684;--faint:#B0B8C1;
+--mint:#20C997;--mint-soft:#E6F8F2;--mint-ink:#0B8A66;--blue:#3D7BF0;--blue-soft:#EBF2FE;--blue-ink:#1F5BCB;
+--amber:#F5A524;--amber-soft:#FFF5E1;--amber-ink:#A56300;--red:#F04452;--red-soft:#FFEEF0;--red-ink:#C92A37;
+--tone:var(--amber);--tone-soft:var(--amber-soft);--tone-ink:var(--amber-ink);
+--r-lg:28px;--r-md:18px;--r-sm:12px;--shadow:0 6px 24px rgba(25,31,40,.06);
+--fs-hero:clamp(56px,12vh,84px);--fs-h1:clamp(40px,8vh,58px);--fs-h2:clamp(30px,5.6vh,40px);--fs-lead:clamp(21px,3.8vh,26px);
+--fs-body:20px;--fs-small:16px;--pad:40px;--ease:cubic-bezier(.4,0,.2,1)}
+body.t-move{--tone:var(--blue);--tone-soft:var(--blue-soft);--tone-ink:var(--blue-ink)}
+body.t-done{--tone:var(--mint);--tone-soft:var(--mint-soft);--tone-ink:var(--mint-ink)}
+body.t-problem{--tone:var(--red);--tone-soft:var(--red-soft);--tone-ink:var(--red-ink)}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font-family:"Pretendard","Noto Sans CJK KR","Apple SD Gothic Neo",sans-serif;background:var(--bg);color:var(--ink);
+display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;word-break:keep-all;letter-spacing:-.01em}
+/* 머리줄 */
+header{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px var(--pad) 0}
+.brand{display:flex;align-items:center;gap:10px;font-size:18px;color:var(--sub)}.brand b{color:var(--ink);font-weight:700}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--mint);display:flex;align-items:center;justify-content:center}
+.logo svg{width:22px;height:22px}
+#right{display:flex;align-items:center;gap:14px}
+#marks{display:flex;gap:8px}
+#marks span{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600;color:var(--mint-ink);background:var(--mint-soft);
+padding:7px 12px 7px 10px;border-radius:999px}
+#marks span:before{content:"\2713";width:18px;height:18px;border-radius:50%;background:var(--mint);color:#fff;font-size:11px;
+display:flex;align-items:center;justify-content:center;font-weight:800}
+#clock{font-variant-numeric:tabular-nums;font-size:20px;font-weight:600;color:var(--sub);padding-left:6px}
+/* 연결 끊김 */
+#off{display:none;position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:5;background:var(--red);color:#fff;
+font-size:20px;font-weight:700;padding:14px 26px;border-radius:999px;box-shadow:var(--shadow)}
+body.offline #off{display:block}
+/* 본문 */
+main{flex:1;display:flex;align-items:center;gap:40px;padding:16px var(--pad) 16px;min-height:0;position:relative}
+#left{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+#badge{display:none;width:72px;height:72px;border-radius:50%;background:var(--tone-soft);color:var(--tone-ink);
+align-items:center;justify-content:center;font-size:40px;font-weight:800;margin-bottom:22px}
+body.t-done #badge,body.t-problem #badge{display:flex}
+body.t-done #badge:before{content:"\2713"}body.t-problem #badge:before{content:"!"}
+#t{font-size:var(--fs-h1);font-weight:800;line-height:1.22;letter-spacing:-.03em;margin:0}
+#s{font-size:var(--fs-lead);font-weight:500;line-height:1.5;color:var(--sub);margin:14px 0 0;max-width:24em}
+body.t-problem #t{color:var(--red-ink)}body.idle #t{font-size:var(--fs-hero)}
+#nt{display:none;margin-top:18px;font-size:var(--fs-small);color:var(--sub)}
+/* 기억한 옷차림 */
+#ref{display:none;flex:none;flex-direction:column;align-items:center;gap:12px;margin:0;background:var(--card);
+border-radius:var(--r-lg);padding:18px 18px 16px;box-shadow:var(--shadow)}
+#ref img,#cf img{display:block;width:auto;object-fit:contain;background:#EEF2F5;border-radius:var(--r-md)}
+#ref img{height:clamp(220px,48vh,350px);max-width:280px}
+#refcap{font-size:17px;font-weight:600;color:var(--sub);max-width:280px;text-align:center}
+/* 이동 중: 멀리서도 읽히는 한 줄 */
+#far{display:none;position:absolute;inset:12px var(--pad) 12px;background:var(--tone);color:#fff;border-radius:var(--r-lg);
+align-items:center;gap:48px;padding:0 64px}
+#far .ic{flex:none;width:clamp(150px,30vh,210px);height:clamp(150px,30vh,210px);border-radius:50%;background:rgba(255,255,255,.18);
+display:flex;align-items:center;justify-content:center}
+#far svg{width:58%;height:58%}
+#far h2{margin:0;font-size:clamp(52px,11vh,86px);font-weight:800;line-height:1.15;letter-spacing:-.03em}
+#far p{margin:14px 0 0;font-size:clamp(28px,6vh,44px);font-weight:600;opacity:.92}
+body.far #far{display:flex}body.far #left,body.far #ref{visibility:hidden}
+/* 약 전달: 장면 하나씩 */
+#hv{display:none;flex:1;min-width:0;align-self:stretch}body.hv #hv{display:flex}body.hv #left,body.hv #ref{display:none}
+.pg{display:none;flex:1;min-width:0}.pg.on{display:flex}
+#cf{align-items:center;gap:40px}#cf .q{flex:1}
+#cf img{height:clamp(220px,50vh,350px);max-width:260px;box-shadow:var(--shadow)}
+h2.big{margin:0;font-size:clamp(46px,10vh,72px);font-weight:800;line-height:1.2;letter-spacing:-.03em}
+p.sub{margin:14px 0 0;font-size:var(--fs-lead);font-weight:500;color:var(--sub);line-height:1.5}
+.btns{display:flex;gap:12px;margin-top:32px}
+.btns button{font:inherit;font-size:26px;font-weight:700;min-width:180px;padding:18px 30px;border:0;border-radius:var(--r-md);
+background:#F2F4F6;color:#4E5968;cursor:pointer}
+.btns button.yes{background:var(--blue);color:#fff}
+.btns button:focus-visible{outline:4px solid var(--blue-soft);outline-offset:2px;box-shadow:0 0 0 2px var(--blue)}
+.auto{margin-top:16px;font-size:var(--fs-small);color:var(--sub)}
+#one,#end,#no{flex-direction:column;justify-content:center}
+#one .cnt{align-self:flex-start;font-size:15px;font-weight:700;color:var(--blue-ink);background:var(--blue-soft);
+padding:6px 12px;border-radius:999px;margin:0 0 18px}
+#one h2.big{font-size:clamp(52px,11.5vh,88px)}
+#env{flex-direction:column;justify-content:flex-start;padding-top:2px}
+#env h2{margin:0;font-size:var(--fs-h2);font-weight:800;letter-spacing:-.03em}
+/* 복약 카드 */
+#med{position:relative;margin-top:16px;background:var(--card);border-radius:var(--r-lg);padding:22px 28px 20px;max-width:900px;
+box-shadow:var(--shadow)}
+.drug{font-size:26px;font-weight:700;margin:0 0 14px;padding-right:150px}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+.slot{padding:11px 0;display:flex;align-items:center;justify-content:center;gap:8px;font-size:19px;font-weight:600;
+border-radius:var(--r-sm);background:#F2F4F6;color:var(--faint)}
+.slot i{display:block;width:20px;height:20px;border:2px solid #D1D6DB;border-radius:50%}
+.slot.on{background:var(--mint-soft);color:var(--mint-ink)}.slot.on i{background:var(--mint);border-color:var(--mint)}
+.facts{display:flex;gap:36px;flex-wrap:wrap}
+.facts div{font-size:15px;font-weight:500;color:var(--sub)}.facts div span{display:block;margin-top:2px;font-size:25px;color:var(--ink);font-weight:700}
+#gt{font-size:19px;line-height:1.6;color:#333D4B;margin:14px 0 0;padding:14px 16px;background:var(--bg);border-radius:var(--r-sm);max-width:40em}
+.seal{position:absolute;top:22px;right:24px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;
+color:var(--mint-ink);background:var(--mint-soft);padding:7px 12px 7px 10px;border-radius:999px}
+.seal:before{content:"\2713";width:18px;height:18px;border-radius:50%;background:var(--mint);color:#fff;font-size:11px;
+display:flex;align-items:center;justify-content:center;font-weight:800}
+/* 진행 단계 카드 */
+#floor{flex:none;margin:0 var(--pad) 20px;background:var(--card);border-radius:var(--r-lg);box-shadow:var(--shadow);
+height:108px;position:relative}
+#track{position:absolute;left:calc(var(--pad) - 8px);right:calc(var(--pad) - 8px);top:34px;height:8px;border-radius:999px;background:#EDF0F3}
+#track .todo{display:none}
+#track .gone{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:var(--tone);transition:width 1.2s var(--ease)}
+#bot{position:absolute;top:50%;left:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:var(--tone);
+border:4px solid #fff;box-shadow:0 2px 8px rgba(25,31,40,.15);display:flex;align-items:center;justify-content:center;z-index:2;
+transition:left 1.2s var(--ease)}
+#bot svg{width:22px;height:22px}#bot{color:var(--tone)}
+#stops{position:absolute;left:calc(var(--pad) - 8px);right:calc(var(--pad) - 8px);top:27px;display:flex}
+.stop{flex:1;display:flex;flex-direction:column;align-items:center;gap:12px;font-size:17px;font-weight:600;color:var(--faint)}
+.stop i{display:flex;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid #D1D6DB;align-items:center;
+justify-content:center;font-style:normal;font-size:12px;font-weight:800;color:#fff}
+.stop.done{color:var(--sub)}.stop.done i{background:var(--tone);border-color:var(--tone)}.stop.done i:before{content:"\2713"}
+.stop.cur{color:var(--ink);font-weight:700}.stop.cur i{visibility:hidden}
+.stop.fail{color:var(--red-ink);font-weight:700}.stop.fail i{visibility:hidden}
+body.t-problem .stop.done i{background:var(--faint);border-color:var(--faint)}body.t-problem #track .gone{background:var(--faint)}
+@media (max-width:900px){:root{--pad:20px}main{flex-direction:column;align-items:stretch}#ref{flex-direction:row}
+ #ref img{height:180px}.stop{font-size:13px}header{flex-wrap:wrap}#marks{flex-wrap:wrap}#marks span{font-size:13px}
+ #far{flex-direction:column;justify-content:center;gap:20px;padding:0 28px}#cf{flex-direction:column;align-items:flex-start}}
+@media (prefers-reduced-motion:reduce){#bot,#track .gone{transition:none}}

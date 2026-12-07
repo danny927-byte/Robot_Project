@@ -75,9 +75,21 @@ def test_trust_marks_stay_on_screen():
 
 
 def test_bundled_fonts_are_served_and_paths_are_refused():
-    from delivery_mission.robot_screen_node import PAGE, font_bytes
+    from delivery_mission.robot_screen_node import font_bytes, web_bytes
+    css = web_bytes("style.css").decode("utf-8")
     for name in ("Pretendard-Regular.subset.woff2", "Pretendard-ExtraBold.subset.woff2"):
-        assert f"/fonts/{name}" in PAGE
+        assert f"/fonts/{name}" in css
         data = font_bytes(name)
         assert data is not None and data[:4] == b"wOF2"
     assert font_bytes("../setup.py") is None and font_bytes("x.woff2") is None
+
+
+def test_design_files_are_separate_and_served():
+    """화면 디자인은 web/ 파일(index.html, style.css, app.js)에 있고 노드는 읽어서 내보내기만 한다."""
+    from delivery_mission.robot_screen_node import web_bytes
+    html = web_bytes("index.html").decode("utf-8")
+    assert "__INIT__" in html and "__TIMING__" in html
+    assert '/web/style.css' in html and '/web/app.js' in html
+    js = web_bytes("app.js").decode("utf-8")
+    assert "TIMING.confirm" in js and "render(INIT)" in js and "__" not in js
+    assert web_bytes("../setup.py") is None and web_bytes("secret.txt") is None
