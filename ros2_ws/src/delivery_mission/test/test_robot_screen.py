@@ -25,3 +25,13 @@ def test_reset_and_step_back_texts_are_patient_facing():
     from delivery_mission import robot_screen_node as rs
     src = inspect.getsource(rs.Screen.snapshot)
     assert "다음 분, 어서 오세요" in src and "한 걸음 뒤로" in src
+
+
+def test_dose_slots_only_when_the_record_decides_them():
+    from delivery_mission.robot_screen_node import dose_slots
+    assert dose_slots(3, "식후 30분") == ["아침", "점심", "저녁"]
+    assert dose_slots(1, "자기 전") == ["자기 전"]
+    assert dose_slots(4, "식후") == ["아침", "점심", "저녁", "자기 전"]
+    assert dose_slots(2, "식후 30분") is None      # 아침·저녁인지 기록에 없다
+    assert dose_slots(1, "식후 30분") is None
+    assert dose_slots("x", "") is None
