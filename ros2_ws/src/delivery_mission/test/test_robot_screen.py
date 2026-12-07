@@ -35,3 +35,39 @@ def test_dose_slots_only_when_the_record_decides_them():
     assert dose_slots(2, "식후 30분") is None      # 아침·저녁인지 기록에 없다
     assert dose_slots(1, "식후 30분") is None
     assert dose_slots("x", "") is None
+
+
+def test_tones_follow_the_colour_rule():
+    from delivery_mission.robot_screen_node import tone
+    assert tone("to_waiting_room") == "move" and tone("approaching") == "move"
+    assert tone("wait_ready") == "wait" and tone("handover") == "wait" and tone("idle") == "wait"
+    assert tone("done") == "done"
+    assert tone("failed") == "problem" and tone("cancelled") == "problem"
+
+
+def test_far_view_only_while_moving():
+    from delivery_mission.robot_screen_node import far_view
+    v = far_view("to_waiting_room", "김*록님")
+    assert v["title"] == "약 배달 중입니다" and v["subtitle"] == "길을 비켜 주세요"
+    assert "김*록님" in far_view("approaching", "김*록님")["title"]
+    assert far_view("handover", "김*록님") is None and far_view("register_appearance", "x") is None
+
+
+def test_handover_pages_take_numbers_from_the_record_only():
+    import json
+    import os
+    from delivery_mission.robot_screen_node import handover_pages
+    root = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "data", "examples", "records")
+    rec = json.load(open(os.path.join(root, "MOCK-RX-001.json"), encoding="utf-8"))
+    pages = handover_pages(rec)
+    assert pages[0]["big"] == "하루 3번, 식후 30분" and "1캡슐" in pages[0]["small"]
+    assert pages[1]["big"] == "5일 동안 드세요"
+    assert pages[-1]["big"] == rec["cautions"][0]
+
+
+def test_trust_marks_stay_on_screen():
+    from delivery_mission.robot_screen_node import trust_marks
+    assert trust_marks("idle", "", False) == ["옷차림 사진은 전달 뒤 삭제"]
+    assert trust_marks("idle", "reset", False) == ["이전 분 옷차림 자료 삭제 완료"]
+    assert trust_marks("to_pharmacy", "", True) == ["약사 확인 처방", "옷차림 사진은 전달 뒤 삭제"]
+    assert trust_marks("handover", "", True) == ["약사 확인 처방", "약 봉투 대조 완료", "옷차림 사진은 전달 뒤 삭제"]
