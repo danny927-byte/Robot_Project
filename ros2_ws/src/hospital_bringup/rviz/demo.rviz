@@ -1,6 +1,8 @@
-# 시연용 RViz (2026-12-07): 지도, 로봇 위치(AMCL 화살표)·AMCL 입자 구름(하늘색)·footprint, 장소 이름표·임무 상태 글자(/demo/markers),
-# 재식별 결과(/perception/reid_markers, 초록=대상 MATCH, 회색=다른 사람, 점수), 전역 경로(초록)·지역 경로(노랑), costmap,
-# MPPI 후보·최적 궤적(nav2_extra:=nav2_mppi_visualize.yaml일 때), 라이다(빨강, 행인 포함), 로봇 카메라, 환자 검출 화면(/perception/debug_image, 등록·재식별 때 상자와 점수).
+# 시연용 RViz (2026-12-07, 사용자 요청으로 네 묶음): SLAM(지도, 라이다 빨강, AMCL 화살표·입자 구름),
+# Navigation(전역 경로 초록, 전역·지역 costmap, 지역 경로 노랑, MPPI 후보·최적 궤적 — nav2_extra:=nav2_mppi_visualize.yaml일 때),
+# Perception(YOLO 상자 화면 /perception/debug_image, 로봇 카메라, 간추린 RGB-D 점구름 /camera/points_preview),
+# Decision(환자 후보 표시 /perception/reid_markers 초록 = 의복 MATCH·회색 = 다른 사람, 처방·봉투 QR과 재식별 판정 글 /demo/markers).
+# 측면 재관찰은 시연 구성에 없어 표시하지 않는다. 장소 이름표·임무 상태 글자는 뺐다.
 # 실행: ROS_DOMAIN_ID를 데모와 맞추고 LIBGL_ALWAYS_SOFTWARE=1 rviz2 -d <이 파일> --ros-args -p use_sim_time:=true
 Panels:
 - Class: rviz_common/Displays
@@ -39,31 +41,133 @@ Visualization Manager:
     Plane Cell Count: 10
     Reference Frame: <Fixed Frame>
     Value: true
-  - Alpha: 1
-    Binary representation: false
-    Binary threshold: 100
-    Class: rviz_default_plugins/Map
-    Color Scheme: map
-    Draw Behind: true
-    Enabled: true
-    Name: Map
-    Topic:
-      Depth: 1
-      Durability Policy: Transient Local
-      Filter size: 10
-      History Policy: Keep Last
-      Reliability Policy: Reliable
-      Value: /map
-    Update Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      History Policy: Keep Last
-      Reliability Policy: Reliable
-      Value: /map_updates
-    Use Timestamp: false
-    Value: true
   - Class: rviz_common/Group
     Displays:
+    - Alpha: 1
+      Binary representation: false
+      Binary threshold: 100
+      Class: rviz_default_plugins/Map
+      Color Scheme: map
+      Draw Behind: true
+      Enabled: true
+      Name: Map
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /map
+      Update Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /map_updates
+      Use Timestamp: false
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/LaserScan
+      Color: 255; 60; 60
+      Color Transformer: FlatColor
+      Decay Time: 0
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 0
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: LaserScan
+      Position Transformer: XYZ
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.08
+      Style: Spheres
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /scan
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+    - Class: rviz_default_plugins/PoseWithCovariance
+      Enabled: true
+      Name: Robot (AMCL)
+      Covariance:
+        Value: false
+      Head Length: 0.25
+      Head Radius: 0.18
+      Shaft Length: 0.5
+      Shaft Radius: 0.08
+      Shape: Arrow
+      Color: 0; 160; 255
+      Alpha: 1
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /amcl_pose
+      Value: true
+    - Class: nav2_rviz_plugins/ParticleCloud
+      Enabled: true
+      Name: AMCL Particles
+      Color: 0; 220; 255
+      Alpha: 1
+      Shape: Arrow (Flat)
+      Min Arrow Length: 0.1
+      Max Arrow Length: 0.3
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /particle_cloud
+      Value: true
+    Enabled: true
+    Name: SLAM
+  - Class: rviz_common/Group
+    Displays:
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz_default_plugins/Path
+      Color: 60; 220; 60
+      Enabled: true
+      Head Diameter: 0.019999999552965164
+      Head Length: 0.019999999552965164
+      Length: 0.30000001192092896
+      Line Style: Billboards
+      Line Width: 0.06
+      Name: Global Path
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0
+      Pose Color: 255; 85; 255
+      Pose Style: Arrows
+      Radius: 0.029999999329447746
+      Shaft Diameter: 0.004999999888241291
+      Shaft Length: 0.019999999552965164
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /plan
+      Value: true
     - Alpha: 0.3
       Binary representation: false
       Binary threshold: 100
@@ -88,34 +192,6 @@ Visualization Manager:
       Use Timestamp: false
       Value: true
     - Alpha: 1
-      Buffer Length: 1
-      Class: rviz_default_plugins/Path
-      Color: 60; 220; 60
-      Enabled: true
-      Head Diameter: 0.019999999552965164
-      Head Length: 0.019999999552965164
-      Length: 0.30000001192092896
-      Line Style: Billboards
-      Line Width: 0.06
-      Name: Path
-      Offset:
-        X: 0
-        Y: 0
-        Z: 0
-      Pose Color: 255; 85; 255
-      Pose Style: Arrows
-      Radius: 0.029999999329447746
-      Shaft Diameter: 0.004999999888241291
-      Shaft Length: 0.019999999552965164
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /plan
-      Value: true
-    - Alpha: 1
       Class: rviz_default_plugins/Polygon
       Color: 0; 160; 255
       Enabled: true
@@ -128,10 +204,6 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /global_costmap/published_footprint
       Value: false
-    Enabled: true
-    Name: Global Planner
-  - Class: rviz_common/Group
-    Displays:
     - Alpha: 0.8
       Binary representation: false
       Binary threshold: 100
@@ -197,132 +269,88 @@ Visualization Manager:
         Value: /trajectories
       Value: true
     Enabled: true
-    Name: Controller
-  - Alpha: 1
-    Autocompute Intensity Bounds: true
-    Autocompute Value Bounds:
-      Max Value: 10
-      Min Value: -10
+    Name: Navigation
+  - Class: rviz_common/Group
+    Displays:
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Name: YOLO Bounding Boxes (registration / search)
+      Max Value: 1
+      Median window: 5
+      Min Value: 0
+      Normalize Range: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /perception/debug_image
       Value: true
-    Axis: Z
-    Channel Name: intensity
-    Class: rviz_default_plugins/LaserScan
-    Color: 255; 60; 60
-    Color Transformer: FlatColor
-    Decay Time: 0
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Name: Robot Camera
+      Max Value: 1
+      Median window: 5
+      Min Value: 0
+      Normalize Range: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /camera/image
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: true
+      Name: RGB-D PointCloud2 (decimated)
+      Alpha: 1
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Selectable: false
+      Size (Pixels): 3
+      Size (m): 0.04
+      Style: Points
+      Decay Time: 0
+      Use Fixed Frame: true
+      Value: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /camera/points_preview
     Enabled: true
-    Invert Rainbow: false
-    Max Color: 255; 255; 255
-    Max Intensity: 0
-    Min Color: 0; 0; 0
-    Min Intensity: 0
-    Name: LaserScan
-    Position Transformer: XYZ
-    Selectable: true
-    Size (Pixels): 3
-    Size (m): 0.08
-    Style: Spheres
-    Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      Filter size: 10
-      History Policy: Keep Last
-      Reliability Policy: Best Effort
-      Value: /scan
-    Use Fixed Frame: true
-    Use rainbow: true
-    Value: true
-  - Class: nav2_rviz_plugins/ParticleCloud
+    Name: Perception
+  - Class: rviz_common/Group
+    Displays:
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Patient Candidates (green = outfit MATCH)
+      Namespaces:
+        reid_sphere: true
+        reid_text: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /perception/reid_markers
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Decision Panel (QR + re-ID)
+      Namespaces:
+        decision: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /demo/markers
+      Value: true
     Enabled: true
-    Name: AMCL Particles
-    Color: 0; 220; 255
-    Alpha: 1
-    Shape: Arrow (Flat)
-    Min Arrow Length: 0.1
-    Max Arrow Length: 0.3
-    Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      Filter size: 10
-      History Policy: Keep Last
-      Reliability Policy: Best Effort
-      Value: /particle_cloud
-    Value: true
-  - Class: rviz_default_plugins/MarkerArray
-    Enabled: true
-    Name: Places + Mission State
-    Namespaces:
-      mission_state: true
-      place_labels: true
-      place_pins: true
-    Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      History Policy: Keep Last
-      Reliability Policy: Reliable
-      Value: /demo/markers
-    Value: true
-  - Class: rviz_default_plugins/MarkerArray
-    Enabled: true
-    Name: Re-ID Result (green = target)
-    Namespaces:
-      reid_sphere: true
-      reid_text: true
-    Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      History Policy: Keep Last
-      Reliability Policy: Reliable
-      Value: /perception/reid_markers
-    Value: true
-  - Class: rviz_default_plugins/PoseWithCovariance
-    Enabled: true
-    Name: Robot (AMCL)
-    Covariance:
-      Value: false
-    Head Length: 0.25
-    Head Radius: 0.18
-    Shaft Length: 0.5
-    Shaft Radius: 0.08
-    Shape: Arrow
-    Color: 0; 160; 255
-    Alpha: 1
-    Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      Filter size: 10
-      History Policy: Keep Last
-      Reliability Policy: Reliable
-      Value: /amcl_pose
-    Value: true
-  - Class: rviz_default_plugins/Image
-    Enabled: true
-    Name: Robot Camera
-    Max Value: 1
-    Median window: 5
-    Min Value: 0
-    Normalize Range: true
-    Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      History Policy: Keep Last
-      Reliability Policy: Best Effort
-      Value: /camera/image
-    Value: true
-  - Class: rviz_default_plugins/Image
-    Enabled: true
-    Name: Patient Detection (registration / search)
-    Max Value: 1
-    Median window: 5
-    Min Value: 0
-    Normalize Range: true
-    Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      History Policy: Keep Last
-      Reliability Policy: Best Effort
-      Value: /perception/debug_image
-    Value: true
+    Name: Decision
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
@@ -367,5 +395,5 @@ Window Geometry:
   Y: 0
   Robot Camera:
     collapsed: false
-  Patient Detection (registration / search):
+  YOLO Bounding Boxes (registration / search):
     collapsed: false

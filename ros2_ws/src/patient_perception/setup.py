@@ -20,5 +20,6 @@ setup(
     tests_require=["pytest"],
     entry_points={"console_scripts": [
         "appearance_node = patient_perception.appearance_node:main",
+        "depth_cloud_node = patient_perception.depth_cloud_node:main",
     ]},
 )

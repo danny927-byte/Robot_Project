@@ -6,6 +6,8 @@ Subscribes /camera/image, /camera/depth_image, /camera/camera_info
 Publishes  /perception/debug_image (boxes + scores, original header kept)
            /perception/reid_markers (MarkerArray, display only: each person of the last find_target in
            target_frame, green = matched target, grey = others, with the score)
+           /perception/reid_decision (std_msgs/String JSON, display only: decision, reason, candidates,
+           best score and margin of the last find_target; latched)
 
 * Person boxes come from a pretrained YOLO ONNX model on CPU (``model_path``,
   weights are not in Git). Without weights the services answer ``no_detector``
@@ -20,6 +22,7 @@ Publishes  /perception/debug_image (boxes + scores, original header kept)
   ``min_body_height_m`` (e.g. an upper-body box over a desk) is refused as
   ``partial_body:...`` so the mission observes again (any robot/camera height).
 """
+import json
 import math
 import os
 from collections import deque
@@ -36,7 +39,9 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
+from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from tf2_ros import Buffer, TransformException, TransformListener
 import tf2_geometry_msgs  # noqa: F401  (registers PointStamped transforms)
 
@@ -94,6 +99,8 @@ class AppearanceNode(Node):
         self.debug_pub = self.create_publisher(Image, "/perception/debug_image", 2)
         self.reid_pub = self.create_publisher(MarkerArray, "/perception/reid_markers", 2)
         p("reid_marker_lifetime_s", 30.0)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+        self.decision_pub = self.create_publisher(String, "/perception/reid_decision", latched)
         self.tf_buffer = Buffer()
         # Own thread: _locate waits up to tf_timeout_s inside a service callback, and with the default
         # (spin_thread=False) no TF arrives while that callback blocks the executor, so a frame 2 ms
@@ -246,6 +253,10 @@ class AppearanceNode(Node):
         obs = res.observation
         obs.match_score = float(result.best_score) if result.best_score is not None else float("nan")
         obs.match_margin = float(result.margin) if result.margin is not None else float("nan")
+        self.decision_pub.publish(String(data=json.dumps({
+            "delivery_id": req.delivery_id, "decision": result.decision, "reason": result.reason,
+            "candidates": len(dets), "best": None if not math.isfinite(obs.match_score) else round(obs.match_score, 3),
+            "margin": None if not math.isfinite(obs.match_margin) else round(obs.match_margin, 3)})))
         self.get_logger().info(f"find {req.delivery_id}: {result.decision} {result.reason} "
                                f"best={obs.match_score:.3f} margin={obs.match_margin:.3f} n={len(dets)}")
         if result.decision != "match":

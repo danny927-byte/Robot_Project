@@ -1,60 +1,54 @@
-"""RViz demo overlay text (no ROS): place labels from the layout and a mission state line.
+"""RViz demo 'Decision' panel text (no ROS): QR checks and the last re-identification decision.
 
 English only: RViz text markers use an Ogre font without Hangul glyphs (Korean shows as boxes).
+Place labels and the mission state line were removed from the demo RViz (user request 2026-12-07).
 """
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import List, Optional
 
-PLACE_LABELS = {
-    "home": "Reception (home)",
-    "pharmacy": "Pharmacy",
-    "waiting_room": "Waiting room entrance",
-}
-
-STATE_TEXT = {
-    "idle": "Waiting for next patient",
-    "scan_prescription": "Reading prescription QR",
-    "register_appearance": "Registering patient appearance",
-    "to_pharmacy": "Driving to pharmacy",
-    "wait_ready": "Waiting for medicine",
-    "scan_bag": "Checking medicine bag QR",
-    "to_waiting_room": "Driving to waiting room",
-    "search_move": "Searching: moving to viewpoint",
-    "search_observe": "Searching: re-identifying patient",
-    "plan_approach": "Patient found: planning approach",
-    "approaching": "Approaching patient",
-    "verify_target": "Verifying patient up close",
-    "handover": "Handing over medicine",
-    "done": "Delivered: returning home",
-    "failed": "Delivery failed: returning home",
-    "cancelled": "Delivery cancelled",
-}
+ORDER = ["idle", "scan_prescription", "register_appearance", "to_pharmacy", "wait_ready", "scan_bag",
+         "to_waiting_room", "search_move", "search_observe", "plan_approach", "approaching", "verify_target",
+         "handover", "done"]
 
 
-def place_labels(locations: Dict[str, Sequence[float]]) -> List[Tuple[str, str, float, float]]:
-    """(key, label, x, y) for each layout location; obs_N become 'Viewpoint N'."""
-    out = []
-    for key, pose in locations.items():
-        if key in PLACE_LABELS:
-            label = PLACE_LABELS[key]
-        elif key.startswith("obs_"):
-            label = "Viewpoint " + key[4:]
-        else:
-            label = key.replace("_", " ")
-        out.append((key, label, float(pose[0]), float(pose[1])))
-    return out
+def _after(state: str, ref: str) -> bool:
+    return state in ORDER and ORDER.index(state) > ORDER.index(ref)
 
 
-def state_line(state: str, reason: str = "") -> str:
-    """One-line mission state for the robot label, e.g. 'Driving to pharmacy [to_pharmacy]'."""
-    text = STATE_TEXT.get(state, state.replace("_", " ") if state else "No mission")
-    tag = f"[{state}]" if state else ""
-    line = f"{text} {tag}".strip()
-    if reason and state in ("failed", "cancelled"):
-        line += f" ({reason})"
-    return line
+def qr_lines(state: str, reason: str = "", reached: str = "") -> List[str]:
+    """Prescription / bag QR status from the mission state.
+
+    ``reached`` is the furthest state of this delivery (failed/cancelled keep what was passed before).
+    """
+    far = reached if reached in ORDER else state
+    if _after(far, "scan_prescription"):
+        rx = "verified"
+    elif state == "scan_prescription":
+        rx = "reading..."
+    else:
+        rx = "waiting"
+    if state == "failed" and reason.startswith(("bag_mismatch", "bag_unreadable")):
+        bag = "MISMATCH" if reason.startswith("bag_mismatch") else "unreadable"
+    elif _after(far, "scan_bag"):
+        bag = "matches prescription"
+    elif state == "scan_bag":
+        bag = "checking..."
+    else:
+        bag = "pending"
+    return [f"Prescription QR: {rx}", f"Bag QR: {bag}"]
 
 
-def mission_banner(state: Optional[str], delivery_id: str = "", reason: str = "") -> str:
-    """Two-line banner: 'Mission: <delivery>' and the state line."""
-    who = delivery_id if delivery_id else "-"
-    return f"Delivery {who}\n{state_line(state or '', reason)}"
+def reid_line(decision: Optional[dict], delivery_id: str = "") -> str:
+    """Last find_target of this delivery: candidates, MATCH/HOLD, best score, margin."""
+    if not decision or (delivery_id and decision.get("delivery_id") != delivery_id):
+        return "Re-ID: not started"
+    n = decision.get("candidates", 0)
+    best, margin = decision.get("best"), decision.get("margin")
+    score = "-" if best is None else f"{best:.2f}"
+    if decision.get("decision") == "match":
+        extra = "" if margin is None else f", margin {margin:.2f}"
+        return f"Re-ID: {n} candidate(s) -> MATCH {score}{extra}"
+    return f"Re-ID: {n} candidate(s) -> HOLD {score} ({decision.get('reason', '')})"
+
+
+def decision_panel(state: str, reason: str, reached: str, decision: Optional[dict], delivery_id: str) -> str:
+    return "\n".join(["DECISION"] + qr_lines(state, reason, reached) + [reid_line(decision, delivery_id)])
