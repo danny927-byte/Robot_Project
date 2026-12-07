@@ -81,111 +81,145 @@ CONFIRM_S, ENVELOPE_S, PAGE_S = 3, 6, 3
 PAGE = """<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>약 배송 로봇</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-/* 화면 아래는 병원 복도 바닥과 유도선, 로봇 표시가 선을 따라 단계를 옮겨 간다. 유도선과 이동 화면의 색이
-   상태를 말한다: 파랑 이동, 노랑 기다림, 초록 완료, 빨강 문제. 복약 안내는 약 봉투(아침·점심·저녁·자기 전,
-   약사 도장)를 본떴고, 약 전달 때는 본인 확인 → 약 봉투 → 한 장에 하나씩 → '다 이해하셨나요?' 순서로 넘긴다.
-   글꼴은 서버에 있는 Noto Sans CJK KR 하나. 서버 Firefox는 소프트웨어 렌더링이라 그림자·필터·WebGL을 쓰지 않는다. */
-:root{--wall:#E9ECE6;--ink:#1B2430;--mute:#59626D;--floor:#39404A;--move:#1F5FD6;--wait:#F5B800;--done:#1E8F4E;
---prob:#C4372D;--paper:#fff;--rule:#CDD2CB;--tone:var(--wait);--ease:cubic-bezier(.45,.05,.2,1)}
-body.t-move{--tone:var(--move)}body.t-done{--tone:var(--done)}body.t-problem{--tone:var(--prob)}
+/* 디자인 토큰. 흰 바탕 + 소프트 민트 + 파스텔 블루, 글꼴은 저장소에 넣은 Pretendard(SIL OFL 1.1, fonts/).
+   상태 색: 파랑 이동, 노랑 기다림, 민트 완료, 빨강 문제. 서버 Firefox는 소프트웨어 렌더링이라 그림자는
+   옅은 것 하나만 쓰고 필터·블러·WebGL은 쓰지 않는다. */
+@font-face{font-family:"Pretendard";font-weight:400;font-display:swap;src:url(/fonts/Pretendard-Regular.subset.woff2) format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:600;font-display:swap;src:url(/fonts/Pretendard-SemiBold.subset.woff2) format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:700;font-display:swap;src:url(/fonts/Pretendard-Bold.subset.woff2) format("woff2")}
+@font-face{font-family:"Pretendard";font-weight:800;font-display:swap;src:url(/fonts/Pretendard-ExtraBold.subset.woff2) format("woff2")}
+:root{
+--bg:#F5F8FA;--card:#FFFFFF;--line:#E5EAEE;--ink:#191F28;--sub:#6B7684;--faint:#B0B8C1;
+--mint:#20C997;--mint-soft:#E6F8F2;--mint-ink:#0B8A66;--blue:#3D7BF0;--blue-soft:#EBF2FE;--blue-ink:#1F5BCB;
+--amber:#F5A524;--amber-soft:#FFF5E1;--amber-ink:#A56300;--red:#F04452;--red-soft:#FFEEF0;--red-ink:#C92A37;
+--tone:var(--amber);--tone-soft:var(--amber-soft);--tone-ink:var(--amber-ink);
+--r-lg:28px;--r-md:18px;--r-sm:12px;--shadow:0 6px 24px rgba(25,31,40,.06);
+--fs-hero:clamp(56px,12vh,84px);--fs-h1:clamp(40px,8vh,58px);--fs-h2:clamp(30px,5.6vh,40px);--fs-lead:clamp(21px,3.8vh,26px);
+--fs-body:20px;--fs-small:16px;--pad:40px;--ease:cubic-bezier(.4,0,.2,1)}
+body.t-move{--tone:var(--blue);--tone-soft:var(--blue-soft);--tone-ink:var(--blue-ink)}
+body.t-done{--tone:var(--mint);--tone-soft:var(--mint-soft);--tone-ink:var(--mint-ink)}
+body.t-problem{--tone:var(--red);--tone-soft:var(--red-soft);--tone-ink:var(--red-ink)}
 *{box-sizing:border-box}html,body{height:100%}
-body{margin:0;font-family:"Noto Sans CJK KR","Noto Sans KR","Apple SD Gothic Neo",sans-serif;background:var(--wall);
-color:var(--ink);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;word-break:keep-all}
-header{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:16px 44px 0;font-size:18px;
-color:var(--mute)}
-header b{font-weight:700;color:var(--ink)}#right{display:flex;align-items:center;gap:22px}
-#marks{display:flex;gap:18px;font-size:16px;color:var(--ink)}
-#marks span{display:flex;align-items:center;gap:7px}
-#marks span:before{content:"\\2713";color:var(--done);font-weight:900}
-#clock{font-variant-numeric:tabular-nums;font-size:22px;color:var(--ink)}
-main{flex:1;display:flex;align-items:center;gap:48px;padding:12px 44px 20px;min-height:0;position:relative}
+body{margin:0;font-family:"Pretendard","Noto Sans CJK KR","Apple SD Gothic Neo",sans-serif;background:var(--bg);color:var(--ink);
+display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;word-break:keep-all;letter-spacing:-.01em}
+/* 머리줄 */
+header{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px var(--pad) 0}
+.brand{display:flex;align-items:center;gap:10px;font-size:18px;color:var(--sub)}.brand b{color:var(--ink);font-weight:700}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--mint);display:flex;align-items:center;justify-content:center}
+.logo svg{width:22px;height:22px}
+#right{display:flex;align-items:center;gap:14px}
+#marks{display:flex;gap:8px}
+#marks span{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600;color:var(--mint-ink);background:var(--mint-soft);
+padding:7px 12px 7px 10px;border-radius:999px}
+#marks span:before{content:"\\2713";width:18px;height:18px;border-radius:50%;background:var(--mint);color:#fff;font-size:11px;
+display:flex;align-items:center;justify-content:center;font-weight:800}
+#clock{font-variant-numeric:tabular-nums;font-size:20px;font-weight:600;color:var(--sub);padding-left:6px}
+/* 연결 끊김 */
+#off{display:none;position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:5;background:var(--red);color:#fff;
+font-size:20px;font-weight:700;padding:14px 26px;border-radius:999px;box-shadow:var(--shadow)}
+body.offline #off{display:block}
+/* 본문 */
+main{flex:1;display:flex;align-items:center;gap:40px;padding:16px var(--pad) 16px;min-height:0;position:relative}
 #left{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
-#t{font-size:clamp(40px,7.4vh,62px);font-weight:900;line-height:1.18;letter-spacing:-.02em;margin:0}
-#s{font-size:clamp(22px,3.9vh,29px);line-height:1.45;color:var(--mute);margin:14px 0 0;max-width:22em}
-body.t-problem #t{color:var(--prob)}body.t-done #t{color:var(--done)}body.idle #t{font-size:clamp(56px,13vh,92px)}
-#nt{display:none;margin-top:20px;font-size:19px;color:var(--mute)}
+#badge{display:none;width:72px;height:72px;border-radius:50%;background:var(--tone-soft);color:var(--tone-ink);
+align-items:center;justify-content:center;font-size:40px;font-weight:800;margin-bottom:22px}
+body.t-done #badge,body.t-problem #badge{display:flex}
+body.t-done #badge:before{content:"\\2713"}body.t-problem #badge:before{content:"!"}
+#t{font-size:var(--fs-h1);font-weight:800;line-height:1.22;letter-spacing:-.03em;margin:0}
+#s{font-size:var(--fs-lead);font-weight:500;line-height:1.5;color:var(--sub);margin:14px 0 0;max-width:24em}
+body.t-problem #t{color:var(--red-ink)}body.idle #t{font-size:var(--fs-hero)}
+#nt{display:none;margin-top:18px;font-size:var(--fs-small);color:var(--sub)}
 /* 기억한 옷차림 */
-#ref{display:none;flex:none;flex-direction:column;align-items:flex-start;gap:12px;margin:0}
-#ref img,#cf img{display:block;width:auto;object-fit:contain;background:#D5DAD3;border:3px solid var(--ink)}
-#ref img{height:clamp(240px,52vh,380px);max-width:300px}
-#refcap{font-size:19px;line-height:1.4;max-width:300px}
+#ref{display:none;flex:none;flex-direction:column;align-items:center;gap:12px;margin:0;background:var(--card);
+border-radius:var(--r-lg);padding:18px 18px 16px;box-shadow:var(--shadow)}
+#ref img,#cf img{display:block;width:auto;object-fit:contain;background:#EEF2F5;border-radius:var(--r-md)}
+#ref img{height:clamp(220px,48vh,350px);max-width:280px}
+#refcap{font-size:17px;font-weight:600;color:var(--sub);max-width:280px;text-align:center}
 /* 이동 중: 멀리서도 읽히는 한 줄 */
-#far{display:none;position:absolute;inset:0;background:var(--tone);color:#fff;align-items:center;gap:56px;
-padding:0 72px}
-#far svg{flex:none;width:clamp(120px,26vh,190px);height:auto}
-#far h2{margin:0;font-size:clamp(52px,11.5vh,92px);font-weight:900;line-height:1.12;letter-spacing:-.02em}
-#far p{margin:16px 0 0;font-size:clamp(30px,6.4vh,48px);font-weight:700;opacity:.92}
+#far{display:none;position:absolute;inset:12px var(--pad) 12px;background:var(--tone);color:#fff;border-radius:var(--r-lg);
+align-items:center;gap:48px;padding:0 64px}
+#far .ic{flex:none;width:clamp(150px,30vh,210px);height:clamp(150px,30vh,210px);border-radius:50%;background:rgba(255,255,255,.18);
+display:flex;align-items:center;justify-content:center}
+#far svg{width:58%;height:58%}
+#far h2{margin:0;font-size:clamp(52px,11vh,86px);font-weight:800;line-height:1.15;letter-spacing:-.03em}
+#far p{margin:14px 0 0;font-size:clamp(28px,6vh,44px);font-weight:600;opacity:.92}
 body.far #far{display:flex}body.far #left,body.far #ref{visibility:hidden}
 /* 약 전달: 장면 하나씩 */
 #hv{display:none;flex:1;min-width:0;align-self:stretch}body.hv #hv{display:flex}body.hv #left,body.hv #ref{display:none}
 .pg{display:none;flex:1;min-width:0}.pg.on{display:flex}
-#cf{align-items:center;gap:48px}#cf .q{flex:1}
-#cf img{height:clamp(220px,48vh,340px);max-width:260px}
-h2.big{margin:0;font-size:clamp(46px,10vh,78px);font-weight:900;line-height:1.15;letter-spacing:-.02em}
-p.sub{margin:14px 0 0;font-size:clamp(22px,4.2vh,30px);color:var(--mute);line-height:1.45}
-.btns{display:flex;gap:18px;margin-top:30px}
-.btns button{font:inherit;font-size:30px;font-weight:700;min-width:170px;padding:14px 30px;border:3px solid var(--ink);
-background:var(--paper);color:var(--ink);cursor:pointer}
-.btns button.yes{background:var(--ink);color:#fff}
-.btns button:focus-visible{outline:4px solid var(--move);outline-offset:3px}
-.auto{margin-top:16px;font-size:19px;color:var(--mute)}
-#one{flex-direction:column;justify-content:center}#one .cnt{font-size:19px;color:var(--mute);margin:0 0 14px}
-#one h2.big{font-size:clamp(52px,12vh,96px)}
-#end,#no{flex-direction:column;justify-content:center}
-#env{flex-direction:column;justify-content:flex-start;padding-top:4px}
-#env h2{margin:0;font-size:clamp(30px,5.4vh,42px);font-weight:900}
-/* 약 봉투 */
-#med{position:relative;margin-top:16px;background:var(--paper);padding:16px 26px 14px;
-border-top:8px solid var(--ink);max-width:900px}
-.drug{font-size:27px;font-weight:700;margin:0 0 12px;padding-right:96px}
-.slots{display:grid;grid-template-columns:repeat(4,1fr);border:2px solid var(--ink);margin-bottom:12px}
-.slot{padding:9px 0;display:flex;align-items:center;justify-content:center;gap:10px;font-size:20px;
-border-left:2px solid var(--ink);color:#9AA19A}
-.slot:first-child{border-left:0}
-.slot i{display:block;width:22px;height:22px;border:2px solid #B9BFB7;border-radius:50%}
-.slot.on{color:var(--ink);font-weight:700}.slot.on i{background:var(--ink);border-color:var(--ink)}
-.facts{display:flex;gap:40px;flex-wrap:wrap;margin:0 0 4px}
-.facts div{font-size:15px;color:var(--mute)}.facts div span{display:block;font-size:26px;color:var(--ink);font-weight:700}
-#gt{font-size:20px;line-height:1.55;margin:10px 0 0;padding-top:10px;border-top:1px solid var(--rule);max-width:36em}
-.seal{position:absolute;top:-14px;right:22px;width:76px;height:76px;background:rgba(255,255,255,.85);
-border:3px solid var(--prob);border-radius:50%;color:var(--prob);display:flex;align-items:center;justify-content:center;
-text-align:center;font-size:17px;font-weight:700;line-height:1.15;transform:rotate(-9deg)}
-/* 바닥과 유도선 */
-#floor{flex:none;height:118px;background:var(--floor);position:relative;color:#fff}
-#track{position:absolute;left:44px;right:44px;top:30px;height:14px;color:var(--tone)}
-#track .todo{position:absolute;inset:0;opacity:.4;
-background:repeating-linear-gradient(90deg,currentColor 0 34px,transparent 34px 52px)}
-#track .gone{position:absolute;left:0;top:0;bottom:0;width:0;background:currentColor;transition:width 1.4s var(--ease)}
-#bot{position:absolute;top:50%;left:0;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;background:#fff;
-border:5px solid var(--ink);box-shadow:0 0 0 4px var(--floor);transition:left 1.4s var(--ease)}
-#bot:after{content:"";position:absolute;right:-14px;top:50%;margin-top:-7px;border:7px solid transparent;border-left:9px solid #fff}
-body.t-problem #bot{border-color:var(--prob);background:var(--prob)}body.t-problem #bot:after{display:none}
-#stops{position:absolute;left:44px;right:44px;top:58px;display:flex}
-.stop{flex:1;text-align:center;font-size:19px;color:rgba(255,255,255,.45);padding-top:6px}
-.stop.done{color:rgba(255,255,255,.78)}.stop.cur{color:#fff;font-weight:700}.stop.fail{color:#FF9C92;font-weight:700}
-@media (max-width:900px){main{flex-direction:column;align-items:stretch}#ref{flex-direction:row;align-items:flex-end}
- #ref img{height:180px}header,main{padding-left:22px;padding-right:22px}#track,#stops{left:22px;right:22px}.stop{font-size:14px}
- header{flex-wrap:wrap}#marks{flex-wrap:wrap;gap:4px 14px;font-size:14px}#far{flex-direction:column;justify-content:center;gap:20px}
- #cf{flex-direction:column;align-items:flex-start}}
+#cf{align-items:center;gap:40px}#cf .q{flex:1}
+#cf img{height:clamp(220px,50vh,350px);max-width:260px;box-shadow:var(--shadow)}
+h2.big{margin:0;font-size:clamp(46px,10vh,72px);font-weight:800;line-height:1.2;letter-spacing:-.03em}
+p.sub{margin:14px 0 0;font-size:var(--fs-lead);font-weight:500;color:var(--sub);line-height:1.5}
+.btns{display:flex;gap:12px;margin-top:32px}
+.btns button{font:inherit;font-size:26px;font-weight:700;min-width:180px;padding:18px 30px;border:0;border-radius:var(--r-md);
+background:#F2F4F6;color:#4E5968;cursor:pointer}
+.btns button.yes{background:var(--blue);color:#fff}
+.btns button:focus-visible{outline:4px solid var(--blue-soft);outline-offset:2px;box-shadow:0 0 0 2px var(--blue)}
+.auto{margin-top:16px;font-size:var(--fs-small);color:var(--sub)}
+#one,#end,#no{flex-direction:column;justify-content:center}
+#one .cnt{align-self:flex-start;font-size:15px;font-weight:700;color:var(--blue-ink);background:var(--blue-soft);
+padding:6px 12px;border-radius:999px;margin:0 0 18px}
+#one h2.big{font-size:clamp(52px,11.5vh,88px)}
+#env{flex-direction:column;justify-content:flex-start;padding-top:2px}
+#env h2{margin:0;font-size:var(--fs-h2);font-weight:800;letter-spacing:-.03em}
+/* 복약 카드 */
+#med{position:relative;margin-top:16px;background:var(--card);border-radius:var(--r-lg);padding:22px 28px 20px;max-width:900px;
+box-shadow:var(--shadow)}
+.drug{font-size:26px;font-weight:700;margin:0 0 14px;padding-right:150px}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+.slot{padding:11px 0;display:flex;align-items:center;justify-content:center;gap:8px;font-size:19px;font-weight:600;
+border-radius:var(--r-sm);background:#F2F4F6;color:var(--faint)}
+.slot i{display:block;width:20px;height:20px;border:2px solid #D1D6DB;border-radius:50%}
+.slot.on{background:var(--mint-soft);color:var(--mint-ink)}.slot.on i{background:var(--mint);border-color:var(--mint)}
+.facts{display:flex;gap:36px;flex-wrap:wrap}
+.facts div{font-size:15px;font-weight:500;color:var(--sub)}.facts div span{display:block;margin-top:2px;font-size:25px;color:var(--ink);font-weight:700}
+#gt{font-size:19px;line-height:1.6;color:#333D4B;margin:14px 0 0;padding:14px 16px;background:var(--bg);border-radius:var(--r-sm);max-width:40em}
+.seal{position:absolute;top:22px;right:24px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;
+color:var(--mint-ink);background:var(--mint-soft);padding:7px 12px 7px 10px;border-radius:999px}
+.seal:before{content:"\\2713";width:18px;height:18px;border-radius:50%;background:var(--mint);color:#fff;font-size:11px;
+display:flex;align-items:center;justify-content:center;font-weight:800}
+/* 진행 단계 카드 */
+#floor{flex:none;margin:0 var(--pad) 20px;background:var(--card);border-radius:var(--r-lg);box-shadow:var(--shadow);
+height:108px;position:relative}
+#track{position:absolute;left:calc(var(--pad) - 8px);right:calc(var(--pad) - 8px);top:34px;height:8px;border-radius:999px;background:#EDF0F3}
+#track .todo{display:none}
+#track .gone{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:var(--tone);transition:width 1.2s var(--ease)}
+#bot{position:absolute;top:50%;left:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:var(--tone);
+border:4px solid #fff;box-shadow:0 2px 8px rgba(25,31,40,.15);display:flex;align-items:center;justify-content:center;z-index:2;
+transition:left 1.2s var(--ease)}
+#bot svg{width:22px;height:22px}#bot{color:var(--tone)}
+#stops{position:absolute;left:calc(var(--pad) - 8px);right:calc(var(--pad) - 8px);top:27px;display:flex}
+.stop{flex:1;display:flex;flex-direction:column;align-items:center;gap:12px;font-size:17px;font-weight:600;color:var(--faint)}
+.stop i{display:flex;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid #D1D6DB;align-items:center;
+justify-content:center;font-style:normal;font-size:12px;font-weight:800;color:#fff}
+.stop.done{color:var(--sub)}.stop.done i{background:var(--tone);border-color:var(--tone)}.stop.done i:before{content:"\\2713"}
+.stop.cur{color:var(--ink);font-weight:700}.stop.cur i{visibility:hidden}
+.stop.fail{color:var(--red-ink);font-weight:700}.stop.fail i{visibility:hidden}
+body.t-problem .stop.done i{background:var(--faint);border-color:var(--faint)}body.t-problem #track .gone{background:var(--faint)}
+@media (max-width:900px){:root{--pad:20px}main{flex-direction:column;align-items:stretch}#ref{flex-direction:row}
+ #ref img{height:180px}.stop{font-size:13px}header{flex-wrap:wrap}#marks{flex-wrap:wrap}#marks span{font-size:13px}
+ #far{flex-direction:column;justify-content:center;gap:20px;padding:0 28px}#cf{flex-direction:column;align-items:flex-start}}
 @media (prefers-reduced-motion:reduce){#bot,#track .gone{transition:none}}
 </style></head><body>
-<header><div><b>가상시뮬병원</b> 약 배송 로봇</div><div id="right"><div id="marks"></div><div id="clock"></div></div></header>
-<main><div id="left"><h1 id="t">안녕하세요</h1><p id="s"></p><p id="nt"></p></div>
+<header><div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="4" fill="#fff"/><path d="M12 3v4" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="9" cy="13" r="1.6" fill="#20C997"/><circle cx="15" cy="13" r="1.6" fill="#20C997"/></svg></span><b>가상시뮬병원</b> 약 배송 로봇</div><div id="right"><div id="marks"></div><div id="clock"></div></div></header>
+<div id="off" role="status">화면 연결이 끊겼어요. 다시 연결하고 있어요</div>
+<main><div id="left"><div id="badge" aria-hidden="true"></div><h1 id="t">안녕하세요</h1><p id="s"></p><p id="nt"></p></div>
 <figure id="ref"><img id="ri" alt="기억한 옷차림"><figcaption id="refcap"></figcaption></figure>
 <div id="hv">
  <section class="pg" id="cf"><div class="q"><h2 class="big" id="cfq"></h2><p class="sub">등록할 때 기억한 옷차림이에요</p>
   <div class="btns"><button class="yes" id="yes">네</button><button id="nob">아니요</button></div><p class="auto" id="auto"></p></div>
   <img id="cfi" alt="등록할 때 기억한 옷차림"></section>
  <section class="pg" id="env"><h2 id="envt"></h2>
-  <div id="med" aria-label="복약 안내"><div class="seal">약사<br>확인</div><div id="ml"></div><p id="gt"></p></div></section>
+  <div id="med" aria-label="복약 안내"><div class="seal">약사 확인 완료</div><div id="ml"></div><p id="gt"></p></div></section>
  <section class="pg" id="one"><p class="cnt" id="cnt"></p><h2 class="big" id="ob"></h2><p class="sub" id="os"></p></section>
  <section class="pg" id="end"><h2 class="big" id="endq">다 이해하셨나요?</h2><p class="sub" id="ends">궁금한 점은 약국에 물어봐 주세요</p>
   <div class="btns" id="endb"><button class="yes" id="ok">확인</button></div></section>
  <section class="pg" id="no"><h2 class="big">직원을 불러 드릴게요</h2><p class="sub">그 자리에서 잠시 기다려 주세요</p></section>
 </div>
-<div id="far"><svg id="fi" viewBox="0 0 100 100" aria-hidden="true"></svg><div><h2 id="ft"></h2><p id="fs"></p></div></div>
+<div id="far"><div class="ic"><svg id="fi" viewBox="0 0 100 100" aria-hidden="true"></svg></div><div><h2 id="ft"></h2><p id="fs"></p></div></div>
 </main>
-<div id="floor" aria-hidden="true"><div id="track"><div class="todo"></div><div class="gone" id="gone"></div><div id="bot"></div></div>
+<div id="floor" aria-hidden="true"><div id="track"><div class="todo"></div><div class="gone" id="gone"></div><div id="bot"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="4" fill="#fff"/><path d="M12 3v4" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="9" cy="13" r="1.6" fill="currentColor"/><circle cx="15" cy="13" r="1.6" fill="currentColor"/></svg></div></div>
 <div id="stops"></div></div>
 <script>
 const Q=new URLSearchParams(location.search),SOUND=Q.get('sound')==='1',TTS=Q.get('tts')==='1';
@@ -193,7 +227,7 @@ const SLOT=['아침','점심','저녁','자기 전'],CONFIRM=__CONFIRM_S__,ENVEL
 const ICON={pharmacy:'<rect x="8" y="8" width="84" height="84" rx="10" fill="none" stroke="#fff" stroke-width="7"/><path d="M50 26v48M26 50h48" stroke="#fff" stroke-width="13"/>',
 bag:'<path d="M22 30h56l-5 62H27z" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round"/><path d="M36 30c0-14 28-14 28 0" fill="none" stroke="#fff" stroke-width="7"/><path d="M50 48v30M35 63h30" stroke="#fff" stroke-width="9"/>',
 person:'<circle cx="50" cy="24" r="14" fill="#fff"/><path d="M24 94V62c0-14 12-22 26-22s26 8 26 22v32" fill="#fff"/>'};
-let lastRef='',lastState='',lastTone='',hv={key:'',t0:0,skip:0,answer:''},said='',D=null;
+let fails=0,lastRef='',lastState='',lastTone='',hv={key:'',t0:0,skip:0,answer:''},said='',D=null;
 function esc(t){return String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
 function $(i){return document.getElementById(i);}
 function now(){return Date.now()/1000;}
@@ -229,10 +263,10 @@ function render(d){D=d;
  if(d.far){$('fi').innerHTML=ICON[d.far.icon]||'';$('ft').textContent=d.far.title;$('fs').textContent=d.far.subtitle;}
  const n=d.steps.length,fail=d.tone==='problem';
  $('stops').innerHTML=d.steps.map((name,i)=>{let c='stop';
-  if(fail&&i===d.step)c+=' fail';else if(i<d.step||d.state==='done')c+=' done';else if(i===d.step)c+=' cur';
-  return '<div class="'+c+'">'+esc(name)+'</div>';}).join('');
- const pos=d.state==='done'?100:d.step<0?0:(d.step+.5)/n*100;
- $('bot').style.left=pos+'%';$('gone').style.width=pos+'%';
+  if(fail&&i===d.step)c+=' fail';else if(d.state==='done'&&i===n-1)c+=' cur';else if(i<d.step||d.state==='done')c+=' done';else if(i===d.step)c+=' cur';
+  return '<div class="'+c+'"><i></i>'+esc(name)+'</div>';}).join('');
+ const pos=d.state==='done'?(n-.5)/n*100:d.step<0?0:(d.step+.5)/n*100;
+ $('bot').style.left=pos+'%';$('gone').style.width=(d.state==='done'?100:pos)+'%';
  const ref=$('ref');
  if(d.reference&&d.reference!==lastRef){$('ri').src=d.reference;$('cfi').src=d.reference;lastRef=d.reference;}
  if(d.reference&&!hand){ref.style.display='flex';$('refcap').textContent=d.reference_caption;}else ref.style.display='none';
@@ -247,7 +281,8 @@ function render(d){D=d;
 function draw(){if(D&&D.state==='handover')drawHandover(D);}
 function clock(){const t=new Date();$('clock').textContent=
  t.getHours().toString().padStart(2,'0')+':'+t.getMinutes().toString().padStart(2,'0');}
-async function tick(){clock();try{const r=await fetch('/state.json',{cache:'no-store'});render(await r.json());}catch(e){draw();}}
+async function tick(){clock();try{const r=await fetch('/state.json',{cache:'no-store'});const d=await r.json();fails=0;render(d);}
+ catch(e){fails++;draw();}document.body.classList.toggle('offline',fails>=3);}
 clock();render(__INIT__);setInterval(tick,500);</script></body></html>"""
 PAGE = (PAGE.replace("__CONFIRM_S__", str(CONFIRM_S)).replace("__ENVELOPE_S__", str(ENVELOPE_S))
         .replace("__PAGE_S__", str(PAGE_S)))
@@ -445,6 +480,13 @@ class Screen(Node):
             def do_GET(self):
                 if self.path.startswith("/state.json"):
                     body, ctype = json.dumps(node.snapshot(), ensure_ascii=False).encode(), "application/json"
+                elif self.path.startswith("/fonts/"):
+                    body = font_bytes(urlparse(self.path).path[len("/fonts/"):])
+                    if body is None:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    ctype = "font/woff2"
                 elif self.path.startswith("/ref.png"):
                     did = parse_qs(urlparse(self.path).query).get("id", [""])[0]
                     png = node._get_info(did)["ref_png"] if did else None
@@ -482,6 +524,29 @@ class Screen(Node):
                 pass
 
         return Handler
+
+
+def font_dir():
+    """Pretendard woff2 files: installed share/delivery_mission/fonts, or the source tree's fonts/."""
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        d = os.path.join(get_package_share_directory("delivery_mission"), "fonts")
+        if os.path.isdir(d):
+            return d
+    except Exception:  # noqa: BLE001 - not installed (tests, preview)
+        pass
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fonts")
+
+
+def font_bytes(name):
+    """Bytes of a bundled font file, or None. Only plain *.woff2 names (no paths)."""
+    if not name.endswith(".woff2") or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    path = os.path.join(font_dir(), name)
+    if not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        return f.read()
 
 
 def reference_crop(appearance_json):
