@@ -71,3 +71,12 @@ def test_trust_marks_stay_on_screen():
     assert trust_marks("idle", "reset", False) == ["이전 분 옷차림 자료 삭제 완료"]
     assert trust_marks("to_pharmacy", "", True) == ["약사 확인 처방", "옷차림 사진은 전달 뒤 삭제"]
     assert trust_marks("handover", "", True) == ["약사 확인 처방", "약 봉투 대조 완료", "옷차림 사진은 전달 뒤 삭제"]
+
+
+def test_bundled_fonts_are_served_and_paths_are_refused():
+    from delivery_mission.robot_screen_node import PAGE, font_bytes
+    for name in ("Pretendard-Regular.subset.woff2", "Pretendard-ExtraBold.subset.woff2"):
+        assert f"/fonts/{name}" in PAGE
+        data = font_bytes(name)
+        assert data is not None and data[:4] == b"wOF2"
+    assert font_bytes("../setup.py") is None and font_bytes("x.woff2") is None
