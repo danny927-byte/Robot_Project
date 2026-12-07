@@ -235,7 +235,10 @@ function beep(){if(!SOUND)return;try{const a=new (window.AudioContext||window.we
  o.frequency.value=lastTone==='problem'?330:880;g.gain.setValueAtTime(.18,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+.35);
  o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.36);}catch(e){}}
 function say(t){if(!TTS||!t||t===said||!window.speechSynthesis)return;said=t;speechSynthesis.cancel();
- const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=.9;speechSynthesis.speak(u);}
+ const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=.9;
+ // 서버 Firefox(speech-dispatcher + espeak-ng)는 한국어 목소리 lang이 'ko'라 lang만으로는 기본(영어) 목소리로 읽는다.
+ const vs=speechSynthesis.getVoices().filter(v=>/^ko\b/i.test(v.lang));
+ const v=vs.find(x=>/^korean$/i.test(x.name))||vs[0];if(v)u.voice=v;speechSynthesis.speak(u);}
 function answer(a){hv.answer=a;fetch('/answer',{method:'POST',body:JSON.stringify({delivery_id:D&&D.delivery_id,answer:a})}).catch(()=>{});draw();}
 $('yes').onclick=()=>{hv.skip=Math.max(hv.skip,CONFIRM-(now()-hv.t0));answer('yes');};
 $('nob').onclick=()=>answer('no');$('ok').onclick=()=>answer('understood');
@@ -324,11 +327,7 @@ def handover_pages(record):
 
 def trust_marks(state, reason, has_record):
     """화면 위에 늘 작게 보이는 안전 장치 표시."""
-    marks = []
-    if state == "idle" and reason == "reset":
-        marks.append("이전 분 옷차림 자료 삭제 완료")
-    else:
-        marks.append("옷차림 사진은 전달 뒤 삭제")
+    marks = ["옷차림 사진은 전달 뒤 삭제"]   # 초기화 뒤에도 처음 화면과 같게(사용자 요청 2026-12-07)
     if has_record and state not in ("idle", "scan_prescription"):
         marks.insert(0, "약사 확인 처방")
     if step_index(state) >= 2:
@@ -446,10 +445,9 @@ class Screen(Node):
         who = f"{masked}님" if masked else "환자분"
         label = LABELS.get(state, (state, ""))
         notice = ""
-        if state == "idle" and s.get("reason") == "reset":
-            label = ("다음 분, 어서 오세요", "처방전의 QR 코드를 화면 아래 카메라에 보여 주세요")
-            notice = ""   # 화면은 맞이 문구만 (삭제는 로그·DB appearance_purged로 남는다)
-        elif state == "register_appearance" and s.get("reason") == "step_back":
+        # 초기화(idle/reset) 뒤에는 맨 처음 화면과 똑같이 보인다(사용자 요청 2026-12-07).
+        # 삭제는 로그·DB appearance_purged로 남는다.
+        if state == "register_appearance" and s.get("reason") == "step_back":
             label = ("{n}, 반가워요", "한 걸음 뒤로 물러나 주세요. 옷차림을 기억할게요")
         title, sub = (t.replace("{n}", who) for t in label)
         show_med = state == "handover" and rec   # 완료 화면에는 복약 카드를 띄우지 않는다

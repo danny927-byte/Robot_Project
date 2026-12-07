@@ -24,7 +24,8 @@ def test_reset_and_step_back_texts_are_patient_facing():
     import inspect
     from delivery_mission import robot_screen_node as rs
     src = inspect.getsource(rs.Screen.snapshot)
-    assert "다음 분, 어서 오세요" in src and "한 걸음 뒤로" in src
+    assert "한 걸음 뒤로" in src
+    assert "다음 분" not in src   # 초기화 뒤에는 처음 화면 그대로(사용자 요청 2026-12-07)
 
 
 def test_dose_slots_only_when_the_record_decides_them():
@@ -68,7 +69,7 @@ def test_handover_pages_take_numbers_from_the_record_only():
 def test_trust_marks_stay_on_screen():
     from delivery_mission.robot_screen_node import trust_marks
     assert trust_marks("idle", "", False) == ["옷차림 사진은 전달 뒤 삭제"]
-    assert trust_marks("idle", "reset", False) == ["이전 분 옷차림 자료 삭제 완료"]
+    assert trust_marks("idle", "reset", False) == trust_marks("idle", "", False)
     assert trust_marks("to_pharmacy", "", True) == ["약사 확인 처방", "옷차림 사진은 전달 뒤 삭제"]
     assert trust_marks("handover", "", True) == ["약사 확인 처방", "약 봉투 대조 완료", "옷차림 사진은 전달 뒤 삭제"]
 

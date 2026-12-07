@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 로봇 화면(http://localhost:8090)을 서버 Firefox로 연다. 이 서버의 G210(nouveau)에서 Chrome은 GPU 오류로
+# 로봇 화면(http://localhost:8090/?tts=1, 음성 안내 켬; ROBOT_SCREEN_QUERY= 로 끈다)을 서버 Firefox로 연다. 이 서버의 G210(nouveau)에서 Chrome은 GPU 오류로
 # 시스템 전체를 두 번 멈추게 했다(2026-12-07). Firefox는 전용 프로필에서 하드웨어 가속을 모두 끄고(소프트웨어
 # WebRender, WebGL 끔) 띄우고, 커널 로그에 nouveau 오류가 한 줄이라도 나오면 바로 그 Firefox를 끈다.
 #   bash scripts/sim/open_robot_screen.sh            # 데모(run_demo.sh)가 실행 중일 때
@@ -24,4 +24,4 @@ JS
     esac
   done ) &
 export DISPLAY="${DISPLAY:-:0}" LIBGL_ALWAYS_SOFTWARE=1
-exec firefox --profile "$PROFILE" --new-instance --width 1280 --height 760 "http://localhost:${ROBOT_SCREEN_PORT:-8090}"
+exec firefox --profile "$PROFILE" --new-instance --width 1280 --height 760 "http://localhost:${ROBOT_SCREEN_PORT:-8090}/${ROBOT_SCREEN_QUERY-?tts=1}"
